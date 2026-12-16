@@ -1,0 +1,221 @@
+/* =====================================================================
+   Motor de salas: convierte la descripción de una sala en puestos,
+   aplica las opciones de uso (patrón, filas, esquinas, bloqueos) y
+   calcula en qué orden se ocupan los puestos.
+   No dibuja nada: lo usan la página del catálogo y, más adelante,
+   el asistente del profesor y el sorteo.
+   ===================================================================== */
+(function () {
+  'use strict';
+  const S = window.Salas = window.Salas || {};
+
+  // Columnas con silla de una sección en una fila.
+  function columnasDe(sec, entrada) {
+    if (!entrada) return [];
+    if (Array.isArray(entrada)) return entrada.slice().sort((a, b) => a - b);
+    const n = Math.min(entrada, sec.ancho);
+    const ini = sec.ancla === 'der' ? sec.ancho - n + 1
+      : sec.ancla === 'centro' ? Math.floor((sec.ancho - n) / 2) + 1
+      : 1;
+    return Array.from({ length: n }, (_, i) => ini + i);
+  }
+
+  const cache = {};
+  // Modelo de una sala: todos sus puestos con fila, sección y columna.
+  S.modelo = function (codigo) {
+    if (cache[codigo]) return cache[codigo];
+    const sala = S.porCodigo[codigo];
+    const asientos = [], porId = {};
+    sala.filas.forEach((fila, i) => {
+      const f = i + 1;
+      sala.secciones.forEach((sec, si) => {
+        columnasDe(sec, fila[si]).forEach(c => {
+          const a = { id: f + '-' + sec.id + '-' + c, fila: f, sec: sec.id, si, col: c };
+          asientos.push(a); porId[a.id] = a;
+        });
+      });
+    });
+    const individual = sala.secciones.every(s => s.ancho === 1);
+    return (cache[codigo] = { sala, asientos, porId, nFilas: sala.filas.length, capacidad: asientos.length, individual });
+  };
+
+  const ordenLR = (a, b) => (a.si - b.si) || (a.col - b.col);
+
+  // Patrones disponibles para una sala.
+  S.patrones = function (sala) {
+    const p = [
+      { id: 'todas', nombre: 'Todas las sillas' },
+      { id: 'alternado', nombre: 'Una silla por medio' }
+    ];
+    if (sala.patronSugerido) p.push({ id: 'sugerido', nombre: sala.patronSugerido.nombre });
+    return p;
+  };
+
+  function usaPatron(m, a, patron) {
+    if (patron === 'todas') return true;
+    const sec = m.sala.secciones[a.si];
+    if (patron === 'sugerido') {
+      const ps = m.sala.patronSugerido;
+      if (!ps) return true;
+      return (ps.columnas[sec.id] || []).includes(a.col);
+    }
+    // Una por medio. En salas de pupitres individuales se alterna por columna de pupitres.
+    if (m.individual) return a.si % 2 === 0;
+    // En los sectores pegados al pasillo, la silla del pasillo siempre se usa.
+    if (sec.ancla === 'der') return (sec.ancho - a.col) % 2 === 0;
+    return (a.col - 1) % 2 === 0;
+  }
+
+  // Columnas de la pared: la primera columna de la izquierda y la última de la derecha, en todas las filas.
+  // En los anfiteatros (filas curvas) la pared es el extremo de cada fila.
+  // lado: 'ninguna' | 'izq' | 'der' | 'ambas'
+  S.pared = function (m, lado) {
+    const out = new Set();
+    if (!lado || lado === 'ninguna') return out;
+    const izq = lado !== 'der', der = lado !== 'izq';
+    if (m.sala.secciones.some(s => s.arco)) {
+      const porFila = new Map();
+      m.asientos.forEach(a => { if (!porFila.has(a.fila)) porFila.set(a.fila, []); porFila.get(a.fila).push(a); });
+      porFila.forEach(fila => {
+        fila.sort(ordenLR);
+        if (izq) out.add(fila[0].id);
+        if (der) out.add(fila[fila.length - 1].id);
+      });
+      return out;
+    }
+    const sis = m.asientos.map(a => a.si);
+    const siI = Math.min(...sis), siD = Math.max(...sis);
+    if (izq) {
+      const de = m.asientos.filter(a => a.si === siI), c = Math.min(...de.map(a => a.col));
+      de.filter(a => a.col === c).forEach(a => out.add(a.id));
+    }
+    if (der) {
+      const de = m.asientos.filter(a => a.si === siD), c = Math.max(...de.map(a => a.col));
+      de.filter(a => a.col === c).forEach(a => out.add(a.id));
+    }
+    return out;
+  };
+
+  // Opciones de uso por defecto.
+  S.opcionesBase = function () {
+    return {
+      patron: 'todas',          // 'todas' | 'alternado' | 'sugerido'
+      filaPorMedio: false,
+      pared: 'ninguna',         // columnas de la pared que no se usan: 'ninguna' | 'izq' | 'der' | 'ambas'
+      filas: new Set(),         // filas bloqueadas a mano
+      columnas: new Set(),      // 'sección:columna' bloqueadas a mano
+      asientos: new Map()       // id -> 'bloq' | 'hab' (habilitado a mano aunque otra regla lo bloquee)
+    };
+  };
+
+  // Para guardar las opciones (los Set y Map no pasan a JSON).
+  S.opcionesAJson = op => ({
+    patron: op.patron, filaPorMedio: op.filaPorMedio, pared: op.pared,
+    filas: [...op.filas], columnas: [...op.columnas], asientos: [...op.asientos]
+  });
+  S.opcionesDesdeJson = j => {
+    const op = S.opcionesBase();
+    if (!j) return op;
+    op.patron = j.patron || 'todas';
+    op.filaPorMedio = !!j.filaPorMedio;
+    op.pared = j.pared || 'ninguna';
+    op.filas = new Set(j.filas || []);
+    op.columnas = new Set(j.columnas || []);
+    op.asientos = new Map(j.asientos || []);
+    return op;
+  };
+
+  // Estado de cada puesto con las opciones: disponible o bloqueado (y por qué).
+  S.evaluar = function (m, op) {
+    const pared = S.pared(m, op.pared);
+    const porId = {};
+    let disponibles = 0;
+    m.asientos.forEach(a => {
+      let motivo = null;
+      if (!usaPatron(m, a, op.patron)) motivo = 'patron';
+      else if (op.filaPorMedio && a.fila % 2 === 0) motivo = 'fila';
+      else if (pared.has(a.id)) motivo = 'pared';
+      if (op.filas.has(a.fila) || op.columnas.has(a.sec + ':' + a.col)) motivo = 'manual';
+      const man = op.asientos.get(a.id);
+      if (man === 'bloq') motivo = 'manual';
+      if (man === 'hab') motivo = null;
+      porId[a.id] = { disponible: !motivo, motivo, forzado: man === 'hab' };
+      if (!motivo) disponibles++;
+    });
+    return { porId, disponibles };
+  };
+
+  // Toma q puestos de una fila repartidos de forma pareja.
+  function espaciar(lista, q) {
+    if (q >= lista.length) return lista.slice();
+    const out = [];
+    for (let i = 0; i < q; i++) out.push(lista[Math.round((i + 0.5) * lista.length / q - 0.5)]);
+    return out;
+  }
+
+  // Ubicación legible de un puesto. fila; silla corta («izq. 2», «col. 3», «4»); largo («fila 3 · sector izquierdo, silla 2»).
+  S.ubicacion = function (m, pid) {
+    const a = m.porId[pid], sec = m.sala.secciones[a.si];
+    if (m.individual) return { fila: a.fila, silla: 'col. ' + (a.si + 1), largo: `fila ${a.fila} · columna ${a.si + 1}` };
+    if (m.sala.secciones.length > 1) {
+      const n = sec.nombre.toLowerCase(), k = n.match(/columna (\d+)/);
+      const ab = /izquierd/.test(n) ? 'izq.' : /derech/.test(n) ? 'der.' : k ? 'col. ' + k[1] : '';
+      return { fila: a.fila, silla: (ab + ' ' + a.col).trim(), largo: `fila ${a.fila} · ${n}, silla ${a.col}` };
+    }
+    return { fila: a.fila, silla: String(a.col), largo: `fila ${a.fila} · silla ${a.col}` };
+  };
+
+  // Sillas extra para cuando no alcanzan los puestos separados: las que quedaron
+  // fuera por el patrón, la fila por medio o la pared (nunca las bloqueadas a mano).
+  // Se ordenan por fila desde la pizarra: los alumnos que quedan lado a lado
+  // se sientan adelante, donde se les vigila mejor.
+  S.extras = function (m, ev) {
+    const porFila = new Map();
+    m.asientos.forEach(a => {
+      const e = ev.porId[a.id];
+      if (e.disponible || e.motivo === 'manual') return;
+      if (!porFila.has(a.fila)) porFila.set(a.fila, []);
+      porFila.get(a.fila).push(a);
+    });
+    return [...porFila.keys()].sort((a, b) => a - b).map(f => ({ fila: f, puestos: porFila.get(f).sort(ordenLR) }));
+  };
+  S.nExtras = (m, ev) => S.extras(m, ev).reduce((t, f) => t + f.puestos.length, 0);
+
+  // Orden en que se ocupan n puestos.
+  //   'adelante': desde la pizarra hacia atrás, filas completas.
+  //   'repartir': cada fila recibe una parte proporcional, para usar toda la sala.
+  // Si n supera los puestos disponibles, se suman sillas extra desde la primera fila.
+  S.llenar = function (m, ev, n, modo) {
+    const disp = m.asientos.filter(a => ev.porId[a.id].disponible);
+    const porFila = new Map();
+    disp.forEach(a => { if (!porFila.has(a.fila)) porFila.set(a.fila, []); porFila.get(a.fila).push(a); });
+    const filas = [...porFila.keys()].sort((a, b) => a - b);
+    filas.forEach(f => porFila.get(f).sort(ordenLR));
+    let faltan = Math.max(0, (n | 0) - disp.length);
+    n = Math.max(0, Math.min(n | 0, disp.length));
+    const cuota = new Map();
+    if (modo === 'repartir') {
+      let asignado = 0;
+      const restos = [];
+      filas.forEach(f => {
+        const exacto = n * porFila.get(f).length / disp.length;
+        const base = Math.floor(exacto);
+        cuota.set(f, base); asignado += base;
+        restos.push({ f, r: exacto - base });
+      });
+      restos.sort((a, b) => (b.r - a.r) || (a.f - b.f));
+      for (let i = 0; i < n - asignado; i++) cuota.set(restos[i].f, cuota.get(restos[i].f) + 1);
+    } else {
+      let resto = n;
+      filas.forEach(f => { const c = Math.min(resto, porFila.get(f).length); cuota.set(f, c); resto -= c; });
+    }
+    const orden = [];
+    filas.forEach(f => { const q = cuota.get(f); if (q > 0) orden.push(...espaciar(porFila.get(f), q)); });
+    for (const { puestos } of S.extras(m, ev)) {
+      if (faltan <= 0) break;
+      const t = espaciar(puestos, Math.min(faltan, puestos.length));
+      orden.push(...t); faltan -= t.length;
+    }
+    return orden.map(a => a.id);
+  };
+})();

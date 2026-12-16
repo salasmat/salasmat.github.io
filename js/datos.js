@@ -1,0 +1,210 @@
+/* =====================================================================
+   Capa de datos.
+   Hoy: cursos y alumnos ficticios, y evaluaciones guardadas en este
+   navegador (localStorage). En la fase 3 este mismo archivo pasa a leer
+   y escribir en la base de datos en línea; las pantallas no cambian,
+   porque todo ya funciona con promesas (async).
+   ===================================================================== */
+(function () {
+  'use strict';
+  const S = window.Salas = window.Salas || {};
+  const CLAVE = 'salas-usm-demo-evaluaciones';
+
+  const CURSOS_DEMO = [
+    ['MAT021', { 100: 52, 101: 48, 102: 45, 103: 40 }],
+    ['MAT022', { 200: 44, 201: 38 }],
+    ['MAT023', { 300: 35, 301: 33 }],
+    ['MAT024', { 400: 30 }],
+    ['MAT061', { 100: 45, 101: 44 }],
+    ['MAT070', { 100: 28, 101: 26 }],
+    ['MAT00225', { 100: 25, 101: 20 }],
+    ['MAT03325', { 100: 42, 101: 39 }],
+    ['MAT70725', { 100: 55, 101: 50, 102: 30 }]
+  ].map(([codigo, paralelos]) => ({ codigo, paralelos }));
+
+  // Panel de administración en modo de prueba: lo cargado queda en este navegador.
+  const CLAVE_ADMIN = 'salas-usm-demo-admin';
+  function leerAdmin() {
+    let a = null;
+    try { a = JSON.parse(localStorage.getItem(CLAVE_ADMIN)); } catch (e) { /* vacío */ }
+    return a || { semestre: '2027-1', profesores: [{ usuario: 'p.prueba', nombre: 'Profesor de prueba', rol: 'profesor', pendiente: false, activo: true, ultimo: null }], cursos: {} };
+  }
+  function escribirAdmin(a) {
+    try { localStorage.setItem(CLAVE_ADMIN, JSON.stringify(a)); } catch (e) { throw new Error('No cabe en este navegador: en modo de prueba hay poco espacio.'); }
+  }
+
+  let FICTICIOS = null;
+  function alumnos() {
+    if (!FICTICIOS) FICTICIOS = S.alumnosFicticios(CURSOS_DEMO, 'departamento');
+    const cargados = leerAdmin().cursos;
+    const reales = Object.keys(cargados).flatMap(c => cargados[c].alumnos.filter(a => a.activo).map(a =>
+      ({ id: 'c:' + c + ':' + a.clave, rol: a.rol || '', nombre: a.nombre, apellidos: a.apellidos, curso: c, paralelo: a.paralelo })));
+    return FICTICIOS.filter(a => !cargados[a.curso]).concat(reales);
+  }
+  function codigosCursos() {
+    return [...new Set(CURSOS_DEMO.map(c => c.codigo).concat(Object.keys(leerAdmin().cursos)))].sort();
+  }
+
+  function leer() {
+    try { return JSON.parse(localStorage.getItem(CLAVE)) || []; } catch (e) { return []; }
+  }
+  function escribir(lista) {
+    try { localStorage.setItem(CLAVE, JSON.stringify(lista)); return true; } catch (e) { return false; }
+  }
+  const copia = o => JSON.parse(JSON.stringify(o));
+  const ALF = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+  function codigoLink() {
+    const v = new Uint32Array(8); crypto.getRandomValues(v);
+    return [...v].map(x => ALF[x % ALF.length]).join('');
+  }
+
+  S.Datos = {
+    modo: 'prueba',
+    MINUTOS_ANTES: 15,   // el link del ayudante abre esta cantidad de minutos antes del inicio
+
+    async usuario() { return { usuario: 'p.prueba', nombre: 'Profesor de prueba' }; },
+
+    // [{ codigo, paralelos: [{ paralelo, n }], total }]
+    async cursos() {
+      const al = alumnos();
+      return codigosCursos().map(codigo => {
+        const pars = [...new Set(al.filter(a => a.curso === codigo).map(a => a.paralelo))].sort((x, y) => x.localeCompare(y, 'es', { numeric: true }));
+        const paralelos = pars.map(p => ({ paralelo: p, n: al.filter(a => a.curso === codigo && a.paralelo === p).length }));
+        return { codigo, paralelos, total: paralelos.reduce((x, y) => x + y.n, 0) };
+      }).filter(c => c.total);
+    },
+
+    // seleccion: { MAT021: ['100', '101'], ... }
+    async alumnos(seleccion) {
+      return alumnos().filter(a => (seleccion[a.curso] || []).includes(a.paralelo)).map(a => Object.assign({}, a));
+    },
+
+    async evaluaciones() {
+      return leer().sort((a, b) => String(b.actualizado).localeCompare(String(a.actualizado)));
+    },
+
+    async evaluacion(id) {
+      const e = leer().find(x => x.id === id);
+      return e ? copia(e) : null;
+    },
+
+    async guardar(ev) {
+      const lista = leer();
+      const e = copia(ev);
+      if (!e.id) e.id = 'e' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+      e.actualizado = new Date().toISOString();
+      e.autor = (await this.usuario()).nombre;
+      const i = lista.findIndex(x => x.id === e.id);
+      if (i >= 0) lista[i] = e; else lista.push(e);
+      if (!escribir(lista)) throw new Error('No se pudo guardar en este navegador.');
+      return copia(e);
+    },
+
+    async publicar(ev) {
+      const e = copia(ev);
+      e.estado = 'publicada';
+      if (!e.codigo) e.codigo = codigoLink();
+      e.publicada = new Date().toISOString();
+      return this.guardar(e);
+    },
+
+    /* Vista del ayudante: busca una evaluación publicada por su código y entrega
+       solo lo necesario para ubicar a los alumnos: nombre, curso y paralelo de
+       cada puesto. Sin rol, sin marcas «adelante» y sin datos del profesor.
+       El link abre 15 minutos antes de la hora de inicio y vale hasta el fin del
+       día siguiente a la evaluación. Antes de abrir no entrega ningún alumno.
+       Respuestas: null (no existe o se retiró), { expirada: true, nombre },
+       { antes: true, abre: ISO, nombre, fecha, horaInicio } o la vista.
+       En la fase 3 esto será una función del servidor que solo responde por código
+       y que aplica el mismo horario con la hora del servidor. */
+    async publicoPorCodigo(codigo) {
+      codigo = String(codigo || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+      const e = leer().find(x => x.codigo === codigo && x.estado === 'publicada' && x.resultado);
+      if (!e) return null;
+      const [y, m, d] = String(e.fecha || '').split('-').map(Number);
+      const ahora = new Date();
+      if (y && ahora > new Date(y, m - 1, d + 2)) return { expirada: true, nombre: e.nombre, fecha: e.fecha };
+      const [hh, mm] = String(e.horaInicio || '00:00').split(':').map(Number);
+      const abre = y ? new Date(y, m - 1, d, hh || 0, (mm || 0) - S.Datos.MINUTOS_ANTES) : null;
+      if (abre && ahora < abre) return { antes: true, abre: abre.toISOString(), nombre: e.nombre, fecha: e.fecha, horaInicio: e.horaInicio };
+      const por = new Map(alumnos().map(a => [a.id, a]));
+      const ficha = a => ({ nombre: a.nombre, apellidos: a.apellidos || null, curso: a.curso, paralelo: a.paralelo });
+      return {
+        codigo: e.codigo, nombre: e.nombre, fecha: e.fecha, horaInicio: e.horaInicio, horaTermino: e.horaTermino,
+        actualizado: e.actualizado,
+        salas: e.resultado.salas.map(s => {
+          const sala = (e.salas || []).find(x => x.codigo === s.codigo);
+          const puestos = {};
+          Object.entries(s.asignacion).forEach(([pid, aid]) => { const a = por.get(aid); if (a) puestos[pid] = ficha(a); });
+          return { codigo: s.codigo, opciones: sala ? sala.opciones : null, puestos };
+        }),
+        aparte: (e.excluidos || []).map(id => por.get(id)).filter(Boolean).map(ficha)
+      };
+    },
+
+    // Mismas operaciones que el panel en línea (ver datos-nube.js).
+    admin: {
+      async resumen() {
+        const a = leerAdmin();
+        return {
+          semestre: a.semestre, profesores: a.profesores,
+          cursos: Object.keys(a.cursos).sort().map(c => {
+            const act = a.cursos[c].alumnos.filter(x => x.activo), paralelos = {};
+            act.forEach(x => { paralelos[x.paralelo] = (paralelos[x.paralelo] || 0) + 1; });
+            return { codigo: c, cargas: a.cursos[c].cargas, actualizado: a.cursos[c].actualizado, alumnos: act.length, paralelos };
+          })
+        };
+      },
+      async crearProfesor(usuario, nombre) {
+        const a = leerAdmin(); usuario = String(usuario).trim().toLowerCase();
+        if (!/^[a-z0-9][a-z0-9._-]{1,40}$/.test(usuario)) throw new Error('Usuario no válido: ' + usuario);
+        if (a.profesores.some(p => p.usuario === usuario)) throw new Error('El usuario ' + usuario + ' ya existe');
+        a.profesores.push({ usuario, nombre: String(nombre).trim(), rol: 'profesor', pendiente: true, activo: true, ultimo: null });
+        a.profesores.sort((x, y) => x.nombre.localeCompare(y.nombre, 'es'));
+        escribirAdmin(a);
+      },
+      async restablecer(usuario) {
+        const a = leerAdmin(), p = a.profesores.find(x => x.usuario === usuario);
+        if (!p) throw new Error('No existe el usuario ' + usuario);
+        p.pendiente = true; escribirAdmin(a);
+      },
+      async activar(usuario, activo) {
+        const a = leerAdmin(), p = a.profesores.find(x => x.usuario === usuario);
+        if (p) { p.activo = activo; escribirAdmin(a); }
+      },
+      async semestre(s) {
+        if (!/^\d{4}-[12]$/.test(s)) throw new Error('Escribe el semestre como 2027-1 o 2027-2');
+        const a = leerAdmin(); a.semestre = s; a.cursos = {}; escribirAdmin(a);
+      },
+      async cargarCurso(codigo, lista, forzar) {
+        const a = leerAdmin(); codigo = String(codigo).trim().toUpperCase();
+        const prev = a.cursos[codigo];
+        if (prev && prev.cargas >= 2 && !forzar) throw new Error('La lista de ' + codigo + ' ya se actualizó una vez este semestre');
+        const antes = new Map((prev ? prev.alumnos : []).map(x => [x.clave, x]));
+        const nuevas = new Map(lista.map(x => [x.clave, x]));
+        let nuevos = 0, bajas = 0;
+        nuevas.forEach((x, k) => { if (!antes.has(k)) nuevos++; });
+        antes.forEach((x, k) => { if (x.activo && !nuevas.has(k)) bajas++; });
+        const alumnosC = [...nuevas.values()].map(x => Object.assign({}, x, { activo: true }))
+          .concat([...antes.values()].filter(x => !nuevas.has(x.clave)).map(x => Object.assign({}, x, { activo: false })));
+        a.cursos[codigo] = { cargas: (prev ? prev.cargas : 0) + 1, actualizado: new Date().toISOString(), alumnos: alumnosC };
+        escribirAdmin(a);
+        return { curso: codigo, semestre: a.semestre, total: nuevas.size, nuevos, bajas };
+      }
+    },
+
+    async eliminar(id) {
+      escribir(leer().filter(x => x.id !== id));
+    },
+
+    // Pares de vecinos de evaluaciones publicadas que comparten algún curso con la selección.
+    async historial(seleccion, excluirId) {
+      const cursos = Object.keys(seleccion).filter(c => (seleccion[c] || []).length);
+      const out = [];
+      leer().filter(e => e.estado === 'publicada' && e.id !== excluirId && e.resultado &&
+        Object.keys(e.cursos || {}).some(c => cursos.includes(c)))
+        .forEach(e => out.push(...S.paresDeVecinos(e.resultado)));
+      return out;
+    }
+  };
+})();

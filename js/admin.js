@@ -1,0 +1,296 @@
+/* =====================================================================
+   Panel de administración: listas de curso, cuentas de profesores y
+   semestre. Las planillas se leen en el navegador; a la base solo
+   llegan nombre, apellidos, rol y paralelo.
+   ===================================================================== */
+(function () {
+  'use strict';
+  const S = window.Salas, D = S.Datos, A = D.admin;
+  const $ = s => document.querySelector(s);
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const sinTilde = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '');
+  const pad2 = n => String(n).padStart(2, '0');
+  const fechaHora = iso => { if (!iso) return '—'; const d = new Date(iso); return `${pad2(d.getDate())}-${pad2(d.getMonth() + 1)}-${d.getFullYear()} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`; };
+  const ordenPar = (a, b) => a.localeCompare(b, 'es', { numeric: true });
+  const RE_CURSO = /^[A-Z]{2,4}\d{2,6}$/;
+
+  let RES = { semestre: '', profesores: [], cursos: [] };
+  let REV = [];     // listas de curso por cargar
+  let REVP = [];    // profesores por crear
+
+  function toast(msg) {
+    const t = $('#toast'); t.textContent = msg; t.hidden = false;
+    clearTimeout(toast.t); toast.t = setTimeout(() => { t.hidden = true; }, 4800);
+  }
+  async function recargar() {
+    RES = await A.resumen();
+    $('#semCursos').textContent = 'Semestre ' + RES.semestre;
+    $('#semNuevo').value = RES.semestre;
+    pintarCursos(); pintarProfes(); pintarRevision();
+  }
+
+  // ---------- pestañas ----------
+  $('#pestanas').addEventListener('click', e => {
+    const b = e.target.closest('[data-ver]'); if (!b) return;
+    document.querySelectorAll('#pestanas [data-ver]').forEach(x => x.setAttribute('aria-selected', String(x === b)));
+    document.querySelectorAll('.adm-vista').forEach(v => { v.hidden = v.id !== 'v-' + b.dataset.ver; });
+  });
+
+  // ---------- arrastrar y soltar ----------
+  function zonaSoltar(zona, alSoltar) {
+    ['dragenter', 'dragover'].forEach(ev => zona.addEventListener(ev, e => { e.preventDefault(); zona.classList.add('encima'); }));
+    ['dragleave', 'drop'].forEach(ev => zona.addEventListener(ev, e => { e.preventDefault(); zona.classList.remove('encima'); }));
+    zona.addEventListener('drop', e => { if (e.dataTransfer.files.length) alSoltar([...e.dataTransfer.files]); });
+  }
+
+  // =====================================================================
+  // Listas de curso
+  // =====================================================================
+  async function leerArchivos(archivos) {
+    for (const f of archivos) {
+      const item = { archivo: f.name, curso: '', r: null, error: '', forzar: false };
+      try {
+        item.r = S.Importar.interpretar(await S.leerPlanilla(f), f.name);
+        item.curso = item.r.curso || '';
+      } catch (e) { item.error = e.message; }
+      REV = REV.filter(x => x.archivo !== f.name);
+      REV.push(item);
+    }
+    pintarRevision();
+  }
+  $('#archivos').addEventListener('change', e => { leerArchivos([...e.target.files]); e.target.value = ''; });
+  zonaSoltar($('#soltar'), leerArchivos);
+
+  function estadoCurso(codigo) {
+    const c = RES.cursos.find(x => x.codigo === codigo);
+    if (!c) return { tipo: 'nuevo', txt: 'Curso nuevo' };
+    if (c.cargas < 2) return { tipo: 'act', txt: `Actualiza la lista cargada el ${fechaHora(c.actualizado).slice(0, 10)} (única actualización)` };
+    return { tipo: 'tope', txt: 'Esta lista ya se actualizó una vez este semestre' };
+  }
+
+  function listo(item) {
+    if (item.error || !item.r) return false;
+    if (!RE_CURSO.test(item.curso)) return false;
+    if (estadoCurso(item.curso).tipo === 'tope' && !item.forzar) return false;
+    return REV.filter(x => x.curso === item.curso && !x.error).length === 1;
+  }
+
+  function pintarRevision() {
+    const caja = $('#revision');
+    if (!REV.length) { caja.innerHTML = ''; return; }
+    const tarjeta = (it, i) => {
+      if (it.error) return `<article class="rev rev-error"><header><b class="mono">${esc(it.archivo)}</b><button type="button" class="btn fantasma" data-quitar="${i}">Quitar</button></header><p class="rev-msg">${esc(it.error)}</p></article>`;
+      const r = it.r, est = RE_CURSO.test(it.curso) ? estadoCurso(it.curso) : null;
+      const dup = REV.filter(x => x.curso === it.curso && !x.error).length > 1;
+      const pars = Object.keys(r.paralelos).sort(ordenPar);
+      const muestra = r.alumnos.slice(0, 200);
+      return `<article class="rev${listo(it) ? '' : ' rev-pend'}">
+        <header>
+          <div class="rev-curso">
+            <label for="cur${i}">Curso</label>
+            <input id="cur${i}" data-curso="${i}" value="${esc(it.curso)}" placeholder="MAT021" maxlength="10" spellcheck="false" autocomplete="off">
+          </div>
+          <div class="rev-arch"><span class="mono">${esc(it.archivo)}</span><span>${r.origenCurso === 'archivo' ? 'curso tomado del nombre del archivo' : r.origenCurso ? 'curso tomado del título de la planilla' : '<b class="mal-t">no se encontró el curso: escríbelo</b>'}</span></div>
+          <button type="button" class="btn fantasma" data-quitar="${i}">Quitar</button>
+        </header>
+        <div class="rev-datos">
+          <div class="rev-total"><b>${r.alumnos.length}</b> alumnos</div>
+          <div class="rev-pars">${pars.map(p => `<span class="chip-par"><span>Par. ${esc(p)}</span><b>${r.paralelos[p]}</b></span>`).join('')}</div>
+        </div>
+        <p class="rev-col">Columnas: ${esc(r.columnas)}</p>
+        ${est ? `<p class="rev-est ${est.tipo}">${esc(est.txt)}</p>` : ''}
+        ${est && est.tipo === 'tope' ? `<label class="check rev-forzar"><input type="checkbox" data-forzar="${i}"${it.forzar ? ' checked' : ''}> Reemplazarla igual (solo para corregir un error)</label>` : ''}
+        ${dup ? '<p class="rev-est tope">Hay dos archivos para este curso: quita uno.</p>' : ''}
+        ${r.avisos.length ? `<ul class="rev-avisos">${r.avisos.map(a => `<li>${esc(a)}</li>`).join('')}</ul>` : ''}
+        ${r.ignoradas.length ? `<details class="rev-det"><summary>${r.ignoradas.length} filas no se usaron</summary><ul>${r.ignoradas.slice(0, 50).map(x => `<li>Fila ${x.fila}: ${esc(x.motivo)}</li>`).join('')}</ul></details>` : ''}
+        <details class="rev-det"><summary>Ver los alumnos</summary>
+          <table class="rev-tabla"><thead><tr><th>Nombre</th><th>Apellidos</th><th>Rol</th><th>Paralelo</th></tr></thead>
+          <tbody>${muestra.map(a => `<tr><td>${esc(a.nombre)}</td><td>${esc(a.apellidos.join(' · '))}</td><td class="mono">${esc(a.rol || '—')}</td><td class="n">${esc(a.paralelo)}</td></tr>`).join('')}</tbody></table>
+          ${r.alumnos.length > muestra.length ? `<p class="rev-col">… y ${r.alumnos.length - muestra.length} más.</p>` : ''}
+        </details>
+      </article>`;
+    };
+    const n = REV.filter(listo).length, pend = REV.length - n;
+    caja.innerHTML = `<div class="rev-lista">${REV.map(tarjeta).join('')}</div>
+      <div class="rev-pie">
+        <span>${n ? `${n} ${n === 1 ? 'lista revisada' : 'listas revisadas'}, sin problemas` : 'Nada listo para cargar todavía'}${pend ? ` · <span class="av-t">${pend} con algo por resolver</span>` : ''}</span>
+        <div class="der"><button type="button" class="btn" id="btnLimpiar">Descartar todo</button>
+        <button type="button" class="btn prim" id="btnCargar"${n ? '' : ' disabled'}>Cargar ${n || ''} ${n === 1 ? 'lista' : 'listas'}</button></div>
+      </div>`;
+    caja.querySelectorAll('[data-quitar]').forEach(b => b.onclick = () => { REV.splice(+b.dataset.quitar, 1); pintarRevision(); });
+    caja.querySelectorAll('[data-curso]').forEach(inp => inp.onchange = () => {
+      REV[+inp.dataset.curso].curso = inp.value.toUpperCase().replace(/[^A-Z0-9]/g, '');
+      pintarRevision();
+    });
+    caja.querySelectorAll('[data-forzar]').forEach(c => c.onchange = () => { REV[+c.dataset.forzar].forzar = c.checked; pintarRevision(); });
+    $('#btnLimpiar').onclick = () => { REV = []; pintarRevision(); };
+    $('#btnCargar').onclick = cargar;
+  }
+
+  async function cargar() {
+    const items = REV.filter(listo);
+    const b = $('#btnCargar'); b.disabled = true;
+    const hechos = [], errores = [];
+    for (let k = 0; k < items.length; k++) {
+      const it = items[k];
+      b.textContent = `Cargando ${k + 1} de ${items.length}…`;
+      const forzar = estadoCurso(it.curso).tipo === 'tope' && it.forzar;
+      try {
+        const r = await A.cargarCurso(it.curso, it.r.alumnos, forzar);
+        hechos.push(r);
+        REV = REV.filter(x => x !== it);
+      } catch (e) { errores.push(`${it.curso}: ${e.message}`); }
+    }
+    await recargar();
+    const msg = hechos.map(r => `${r.curso}: ${r.total} alumnos${r.nuevos !== r.total ? ` (${r.nuevos} nuevos, ${r.bajas} ya no están)` : ''}`).join(' · ');
+    toast((hechos.length ? 'Cargado. ' + msg : '') + (errores.length ? (hechos.length ? ' — ' : '') + 'No se pudo: ' + errores.join(' · ') : ''));
+  }
+
+  function pintarCursos() {
+    const c = RES.cursos;
+    $('#tablaCursos').innerHTML = c.length ? `<table class="adm-tabla">
+      <thead><tr><th>Curso</th><th class="n">Alumnos</th><th>Paralelos</th><th>Lista</th><th>Última carga</th></tr></thead>
+      <tbody>${c.map(x => `<tr><td><b class="mono">${esc(x.codigo)}</b></td><td class="n">${x.alumnos}</td>
+        <td><div class="rev-pars">${Object.keys(x.paralelos || {}).sort(ordenPar).map(p => `<span class="chip-par"><span>${esc(p)}</span><b>${x.paralelos[p]}</b></span>`).join('')}</div></td>
+        <td>${x.cargas >= 2 ? '<span class="estado pub">Actualizada</span>' : '<span class="estado">Original</span>'}</td>
+        <td class="nw">${fechaHora(x.actualizado)}</td></tr>`).join('')}</tbody></table>`
+      : `<div class="vacio"><p><b>Todavía no hay listas este semestre.</b></p><p>Carga los Excel de los cursos arriba.</p></div>`;
+  }
+
+  // =====================================================================
+  // Profesores
+  // =====================================================================
+  const slug = s => sinTilde(s).toLowerCase().replace(/[^a-z]/g, '');
+  function usuarioPara(p, ocupados) {
+    const ini = slug(p.nombres).charAt(0) || 'x';
+    const ap1 = slug(p.apellidos[0] || ''), ap2 = slug(p.apellidos[1] || '');
+    const base = ap1 ? ini + '.' + ap1 : slug(p.nombres);
+    const opciones = [base];
+    if (ap2) opciones.push(base + ap2.charAt(0));
+    for (const u of opciones) if (!ocupados.has(u)) return u;
+    let k = 2; while (ocupados.has(base + k)) k++;
+    return base + k;
+  }
+
+  function revisarProfes(lista) {
+    const ocupados = new Set(RES.profesores.map(p => p.usuario));
+    const yaNombres = new Set(RES.profesores.map(p => slug(p.nombre)));
+    REVP = lista.map(p => {
+      const nombre = [p.nombres].concat(p.apellidos).join(' ').replace(/\s+/g, ' ').trim();
+      const usuario = usuarioPara(p, ocupados);
+      ocupados.add(usuario);
+      return { nombre, usuario, clave: usuario, existe: yaNombres.has(slug(nombre)), crear: !yaNombres.has(slug(nombre)) };
+    });
+    pintarRevProf();
+  }
+
+  async function leerProfes(archivos) {
+    try {
+      const lista = S.Importar.personas(await S.leerPlanilla(archivos[0]));
+      if (!lista.length) throw new Error('No se encontraron nombres en el archivo.');
+      revisarProfes(lista);
+    } catch (e) { toast(e.message); }
+  }
+  $('#archivoProf').addEventListener('change', e => { if (e.target.files.length) leerProfes([...e.target.files]); e.target.value = ''; });
+  zonaSoltar($('#soltarProf'), leerProfes);
+  $('#btnLeerTexto').addEventListener('click', () => {
+    const lineas = $('#textoProf').value.split(/\n+/).map(l => l.trim()).filter(Boolean);
+    if (!lineas.length) { $('#textoProf').focus(); return; }
+    revisarProfes(lineas.map(l => S.Importar.separarNombre(l)));
+  });
+
+  function pintarRevProf() {
+    const caja = $('#revisionProf');
+    if (!REVP.length) { caja.innerHTML = ''; return; }
+    const n = REVP.filter(p => p.crear).length;
+    caja.innerHTML = `<table class="adm-tabla rev-prof"><thead><tr><th></th><th>Nombre</th><th>Usuario</th><th>Clave inicial</th></tr></thead>
+      <tbody>${REVP.map((p, i) => `<tr${p.crear ? '' : ' class="apagada"'}>
+        <td><input type="checkbox" data-crear="${i}" aria-label="Crear la cuenta de ${esc(p.nombre)}"${p.crear ? ' checked' : ''}></td>
+        <td>${esc(p.nombre)}${p.existe ? ' <span class="av-t">· ya tiene cuenta</span>' : ''}</td>
+        <td><input class="mono rev-usuario" data-usuario="${i}" value="${esc(p.usuario)}" spellcheck="false" autocomplete="off" aria-label="Usuario"></td>
+        <td class="mono">${esc(p.clave)}</td></tr>`).join('')}</tbody></table>
+      <div class="rev-pie"><span>La clave inicial es igual al usuario. Al entrar, el sistema le pide al profesor elegir una propia.</span>
+        <div class="der"><button type="button" class="btn" id="btnDescProf">Descartar</button><button type="button" class="btn prim" id="btnCrearProf"${n ? '' : ' disabled'}>Crear ${n} ${n === 1 ? 'cuenta' : 'cuentas'}</button></div></div>`;
+    caja.querySelectorAll('[data-crear]').forEach(c => c.onchange = () => { REVP[+c.dataset.crear].crear = c.checked; pintarRevProf(); });
+    caja.querySelectorAll('[data-usuario]').forEach(inp => inp.onchange = () => {
+      const p = REVP[+inp.dataset.usuario];
+      p.usuario = p.clave = inp.value.trim().toLowerCase().replace(/[^a-z0-9._-]/g, '');
+      pintarRevProf();
+    });
+    $('#btnDescProf').onclick = () => { REVP = []; pintarRevProf(); };
+    $('#btnCrearProf').onclick = crearProfes;
+  }
+
+  async function crearProfes() {
+    const b = $('#btnCrearProf'); b.disabled = true;
+    const creados = [], errores = [];
+    for (const p of REVP.filter(x => x.crear)) {
+      b.textContent = `Creando ${creados.length + errores.length + 1}…`;
+      try { await A.crearProfesor(p.usuario, p.nombre, p.clave); creados.push(p); }
+      catch (e) { errores.push(`${p.nombre}: ${e.message}`); }
+    }
+    REVP = [];
+    await recargar();
+    $('#revisionProf').innerHTML = creados.length ? `<div class="credenciales">
+      <p><b>${creados.length} ${creados.length === 1 ? 'cuenta creada' : 'cuentas creadas'}.</b> Entrega a cada profesor su usuario y clave inicial, junto con el link de la página de profesores.</p>
+      <table class="adm-tabla"><thead><tr><th>Nombre</th><th>Usuario</th><th>Clave inicial</th></tr></thead>
+      <tbody>${creados.map(p => `<tr><td>${esc(p.nombre)}</td><td class="mono">${esc(p.usuario)}</td><td class="mono">${esc(p.clave)}</td></tr>`).join('')}</tbody></table>
+      <div class="rev-pie"><span></span><div class="der"><button type="button" class="btn" id="btnCopiar">Copiar la tabla</button><button type="button" class="btn fantasma" id="btnCerrarCred">Listo</button></div></div>
+      </div>` : '';
+    if (creados.length) {
+      $('#btnCopiar').onclick = async () => {
+        const txt = 'Nombre\tUsuario\tClave inicial\n' + creados.map(p => `${p.nombre}\t${p.usuario}\t${p.clave}`).join('\n');
+        try { await navigator.clipboard.writeText(txt); toast('Copiada: pégala en un correo o en Excel.'); } catch (e) { toast('No se pudo copiar. Selecciona la tabla y cópiala a mano.'); }
+      };
+      $('#btnCerrarCred').onclick = () => { $('#revisionProf').innerHTML = ''; };
+    }
+    if (errores.length) toast('No se pudo crear: ' + errores.join(' · '));
+    $('#textoProf').value = '';
+  }
+
+  function pintarProfes() {
+    const ps = RES.profesores;
+    const estado = p => !p.activo ? '<span class="estado inactiva">Desactivada</span>' : p.pendiente ? '<span class="estado pend">Clave inicial</span>' : '<span class="estado pub">Activa</span>';
+    $('#tablaProfes').innerHTML = `<table class="adm-tabla tabla-ev">
+      <thead><tr><th>Nombre</th><th>Usuario</th><th>Estado</th><th>Último ingreso</th><th></th></tr></thead>
+      <tbody>${ps.map(p => `<tr><td class="ev-nom"><b>${esc(p.nombre)}</b>${p.rol === 'admin' ? ' <span class="usuario">· administración</span>' : ''}</td>
+        <td data-l="Usuario" class="mono">${esc(p.usuario)}</td><td data-l="Estado">${estado(p)}</td><td data-l="Último ingreso" class="nw">${fechaHora(p.ultimo)}</td>
+        <td class="ev-acc">${p.rol === 'admin' ? '' : `<div class="acc"><button class="btn" data-rest="${esc(p.usuario)}">Restablecer clave</button>
+          <button class="btn${p.activo ? ' peligro' : ''}" data-act="${esc(p.usuario)}" data-v="${p.activo ? '0' : '1'}">${p.activo ? 'Desactivar' : 'Activar'}</button></div>`}</td></tr>`).join('')}</tbody></table>`;
+    document.querySelectorAll('[data-rest]').forEach(b => b.onclick = async () => {
+      const u = b.dataset.rest;
+      if (!confirm(`¿Restablecer la clave de ${u}?\n\nLa clave vuelve a ser «${u}» y deberá elegir una nueva al entrar.`)) return;
+      try { await A.restablecer(u, u); toast(`Listo: la clave de ${u} es «${u}» hasta que entre y la cambie.`); await recargar(); } catch (e) { toast(e.message); }
+    });
+    document.querySelectorAll('[data-act]').forEach(b => b.onclick = async () => {
+      const u = b.dataset.act, v = b.dataset.v === '1';
+      if (!v && !confirm(`¿Desactivar la cuenta ${u}?\n\nNo podrá entrar. Sus evaluaciones y links publicados se mantienen.`)) return;
+      try { await A.activar(u, v); await recargar(); } catch (e) { toast(e.message); }
+    });
+  }
+
+  // =====================================================================
+  // Semestre
+  // =====================================================================
+  $('#fSemestre').addEventListener('submit', async e => {
+    e.preventDefault();
+    const s = $('#semNuevo').value.trim();
+    if (!/^\d{4}-[12]$/.test(s)) { toast('Escribe el semestre como 2027-1 o 2027-2.'); $('#semNuevo').focus(); return; }
+    if (s === RES.semestre) { toast('Ese ya es el semestre actual.'); return; }
+    if (!confirm(`¿Cambiar al semestre ${s}?\n\nLos profesores dejarán de ver los cursos de ${RES.semestre} hasta que cargues las listas nuevas.`)) return;
+    try { await A.semestre(s); await recargar(); toast(`Semestre ${s}. Ahora carga las listas de curso.`); } catch (err) { toast(err.message); }
+  });
+
+  // ---------- general ----------
+  $('#btnTema').addEventListener('click', () => {
+    const t = document.documentElement.getAttribute('data-tema') === 'oscuro' ? 'claro' : 'oscuro';
+    document.documentElement.setAttribute('data-tema', t);
+    try { localStorage.setItem('salas-usm-tema', t); } catch (e) { /* sin almacenamiento */ }
+  });
+  window.addEventListener('unhandledrejection', e => { if (e.reason && e.reason.message && e.reason.estado !== 401) toast(e.reason.message); });
+
+  (async () => {
+    await S.Sesion.exigir({ admin: true });
+    try { await recargar(); } catch (e) { toast(e.message); }
+  })();
+})();
