@@ -135,10 +135,12 @@
   }
   const puedeIr = i => { for (let k = 0; k < i; k++) if (validar(k)) return false; return true; };
 
-  const CHECK = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg>';
+  const ROM = ['I', 'II', 'III', 'IV', 'V', 'VI'];
+  const CHECK = '<svg class="ok" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg>';
   function pintarPasos() {
     $('#pasos').innerHTML = PASOS.map((p, i) =>
-      `<li class="${i < PASO ? 'hecho' : ''}"><button type="button" data-ir="${i}"${i === PASO ? ' aria-current="step"' : ''}${puedeIr(i) ? '' : ' disabled'} aria-label="Paso ${i + 1}: ${p}${i < PASO ? ' (listo)' : ''}"><span class="num">${i < PASO ? CHECK : i + 1}</span>${p}</button></li>`).join('');
+      `<li class="${i < PASO ? 'hecho' : ''}"><button type="button" data-ir="${i}"${i === PASO ? ' aria-current="step"' : ''}${puedeIr(i) ? '' : ' disabled'} aria-label="Paso ${i + 1}: ${p}${i < PASO ? ' (listo)' : ''}"><span class="num">${ROM[i]}.</span><span class="tit">${p}</span>${i < PASO ? CHECK : ''}</button></li>`).join('');
+    $('#paso').style.setProperty('--n', '"' + ROM[PASO] + '."');
   }
 
   const SIG = ['Siguiente: salas', 'Siguiente: cursos', 'Siguiente: mezcla', 'Siguiente: alumnos', 'Sortear'];
@@ -396,7 +398,7 @@
   function pintarResultado() {
     const R = EV.resultado;
     const sent = R.salas.reduce((a, s) => a + Object.keys(s.asignacion).length, 0);
-    const link = EV.codigo ? new URL('ayudante.html#' + EV.codigo, location.href).href : '';
+    const link = EV.codigo ? new URL('./#' + S.codigoLegible(EV.codigo), location.href).href : '';
     const grupos = [...new Set(ALUMNOS.map(a => a.curso + ' ' + a.paralelo))].sort();
     const color = new Map(grupos.map((g, i) => [g, PALETA[i % PALETA.length]]));
     // Sillas extra ocupadas (fuera de las opciones de uso) por sala.

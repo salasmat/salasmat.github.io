@@ -48,9 +48,9 @@
     $('#portadaTitulo').textContent = 'Distribución de salas';
     $('#espera').hidden = true;
     $('#formCodigo').hidden = conFormulario === false;
-    $('#codigoIn').value = CODIGO;
+    $('#codigoIn').value = S.codigoLegible(CODIGO);
     // No deja nombres en la página: si se retiró o expiró, se borra todo lo dibujado.
-    ['#impresion', '#plano', '#lista', '#resultados', '#leyenda', '#pestanas'].forEach(s => { $(s).innerHTML = ''; });
+    ['#impresion', '#plano', '#lista', '#resultados', '#leyenda', '#leyendaProy', '#pestanas'].forEach(s => { $(s).innerHTML = ''; });
     $('#buscar').value = '';
     if (PROY) proyectar(false);
     document.title = 'Distribución de salas · Ayudantes';
@@ -164,9 +164,11 @@
     // Proyectando: la silla crece hasta que la sala llena el ancho o el alto de la pantalla.
     const alto = PROY ? Math.max(280, window.innerHeight - cont.getBoundingClientRect().top - 6) : 0;
     S.dibujar(cont, s.m, s.ev, { etiquetas: etiquetas(s), maxU: PROY ? 600 : 84, maxAlto: alto, lectura: true,
-      ancho: PROY ? document.documentElement.clientWidth - 16 : undefined });
+      ancho: PROY ? document.documentElement.clientWidth - 16 : undefined, estirar: PROY ? 2.6 : 1, compacto: PROY, sinTercera: PROY });
     const presentes = [...new Set(Object.values(s.puestos).map(grupo))].sort();
     $('#leyenda').innerHTML = presentes.map(g => `<span><i style="background:${COLOR.get(g)};border-color:${COLOR.get(g)}"></i>${esc(g)}</span>`).join('');
+    // Proyectando, la tercera línea (curso y paralelo) no se dibuja: la leyenda de colores va junto al título.
+    $('#leyendaProy').innerHTML = presentes.length > 1 ? presentes.map(g => `<span><i style="background:${COLOR.get(g)}"></i>${esc(g)}</span>`).join('') : '';
   }
 
   function pintarLista() {
@@ -325,7 +327,8 @@
     if (!on && document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(() => {});
     setTimeout(pintarPlano, 60);
   }
-  $('#btnProyectar').addEventListener('click', () => proyectar(!PROY));
+  // Con el mouse, el botón no se queda con el anillo de foco encima de la proyección.
+  $('#btnProyectar').addEventListener('click', e => { proyectar(!PROY); if (e.detail > 0) e.currentTarget.blur(); });
   document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && PROY) proyectar(false); else setTimeout(pintarPlano, 60); });
   document.addEventListener('keydown', e => {
     if (e.target.closest && e.target.closest('input')) return;
