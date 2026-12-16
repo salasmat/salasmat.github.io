@@ -395,10 +395,15 @@
 
   function asignacionDe(c) { return EV.resultado.salas.find(s => s.codigo === c).asignacion; }
 
+  // Link para los ayudantes. Desde el sitio (o la prueba local en localhost) es relativo a la página;
+  // si el sistema se abrió como archivo del computador (file://), apunta siempre al sitio público.
+  const SITIO = 'https://salasmat.github.io/';
+  const linkAyudante = c => new URL('./#' + S.codigoLegible(c), /^https?:$/.test(location.protocol) ? location.href : SITIO).href;
+
   function pintarResultado() {
     const R = EV.resultado;
     const sent = R.salas.reduce((a, s) => a + Object.keys(s.asignacion).length, 0);
-    const link = EV.codigo ? new URL('./#' + S.codigoLegible(EV.codigo), location.href).href : '';
+    const link = EV.codigo ? linkAyudante(EV.codigo) : '';
     const grupos = [...new Set(ALUMNOS.map(a => a.curso + ' ' + a.paralelo))].sort();
     const color = new Map(grupos.map((g, i) => [g, PALETA[i % PALETA.length]]));
     // Sillas extra ocupadas (fuera de las opciones de uso) por sala.
