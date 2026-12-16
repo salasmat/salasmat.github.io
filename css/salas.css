@@ -12,8 +12,10 @@
   --tinta: #16191f; --suave: #555b66; --tenue: #6b7079;
   --linea: #e0ddd4; --linea-fuerte: #c6c2b6;
   /* acento único */
-  --acento: #1e3a8a; --acento-hover: #18306f; --acento-suave: #e9eef9; --acento-tinta: #ffffff;
-  --foco: #2459d6;
+  --acento: #0f4677; --acento-hover: #0b3861; --acento-suave: #e6eef6; --acento-tinta: #ffffff;
+  /* colores del escudo USM: azul (acento) y oro, este solo como filete */
+  --oro: #c98a1b;
+  --foco: #1f6fc0;
   /* estados */
   --ok: #1d6a44; --ok-bg: #e4f0e8;
   --mal: #a3301d; --mal-bg: #f8e7e2;
@@ -23,7 +25,7 @@
   --mueble: #ece9e1; --mueble-borde: #d7d3c8;
   --silla: #ffffff; --bloq: #c7c3b8;
   --manual: #a3301d; --manual-bg: #f8e7e2;
-  --ocupado: #1e3a8a; --ocupado-tinta: #ffffff;
+  --ocupado: #0f4677; --ocupado-tinta: #ffffff;
   /* tipografía */
   --f-texto: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
   --f-titulo: "Palatino Linotype", "Book Antiqua", Palatino, "Iowan Old Style", Georgia, serif;
@@ -40,7 +42,8 @@
   --papel: #111318; --superficie: #181b22; --superficie-2: #1d2129;
   --tinta: #e7e9ee; --suave: #a4aab6; --tenue: #858c99;
   --linea: #2a2f39; --linea-fuerte: #3a404c;
-  --acento: #a3b8f2; --acento-hover: #bccbf6; --acento-suave: #1e2742; --acento-tinta: #0e1322;
+  --acento: #9cc3ea; --acento-hover: #b8d5f1; --acento-suave: #172a3d; --acento-tinta: #0b1520;
+  --oro: #dba54a;
   --foco: #7ea4ff;
   --ok: #7fcaa1; --ok-bg: #16291f;
   --mal: #f08b77; --mal-bg: #34201b;
@@ -49,7 +52,7 @@
   --mueble: #1d2128; --mueble-borde: #2b303a;
   --silla: #262a33; --bloq: #4a505c;
   --manual: #f08b77; --manual-bg: #34201b;
-  --ocupado: #a3b8f2; --ocupado-tinta: #0e1322;
+  --ocupado: #9cc3ea; --ocupado-tinta: #0b1520;
   --sombra: 0 1px 2px rgba(0, 0, 0, .3), 0 6px 18px rgba(0, 0, 0, .25);
 }
 
@@ -74,6 +77,16 @@ a { text-underline-offset: 3px; }
 .top h1 { font-size: 24px; line-height: 1.15; }
 .top .sub { color: var(--suave); margin-top: 3px; font-size: 13.5px; }
 .acciones { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+
+/* marca institucional: escudo USM, filete y el nombre de la página */
+.marca { display: flex; align-items: center; gap: 16px; min-width: 0; }
+.escudo { display: block; flex: none; height: 54px; width: auto; }
+.marca-txt { min-width: 0; padding-left: 16px; border-left: 1px solid var(--linea-fuerte); position: relative; }
+.marca-txt::before { content: ""; position: absolute; left: -1px; top: 0; width: 1px; height: 38%; background: var(--oro); }
+.inst { font-family: var(--f-titulo); font-size: 12.5px; font-variant: small-caps; letter-spacing: .07em; color: var(--suave); line-height: 1.2; margin-bottom: 2px; }
+/* en oscuro el escudo va sobre una pequeña placa de papel, como un sello */
+:root[data-tema="oscuro"] .escudo { background: #f1efe8; border-radius: var(--r2); padding: 4px 5px; box-sizing: content-box; height: 46px; }
+@media (max-width: 560px) { .escudo { height: 40px; } :root[data-tema="oscuro"] .escudo { height: 34px; } .marca { gap: 12px; } .marca-txt { padding-left: 12px; } .inst { font-size: 11.5px; } }
 
 /* ---------- botones ---------- */
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 34px; border: 1px solid var(--linea-fuerte); background: var(--superficie); padding: 6px 14px; border-radius: var(--r2); cursor: pointer; line-height: 1.2; font-size: 14px; font-weight: 500; text-decoration: none; color: var(--tinta);
