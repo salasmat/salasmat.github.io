@@ -193,8 +193,15 @@ body.proyectando .ay-marco { grid-template-columns: minmax(0, 1fr); max-width: n
 body.proyectando .plano-ay { display: flex; justify-content: center; overflow: hidden; padding-bottom: 0; }
 body.proyectando .escenario.con-reloj { min-height: calc(100vh - 70px); }
 /* Nombres más grandes: se leen desde el fondo de la sala. */
-body.proyectando .puesto.nombre .l1 { font-size: max(11px, calc(var(--u) * .27)); }
-body.proyectando .puesto.nombre .l2 { font-size: max(10px, calc(var(--u) * .23)); color: var(--tinta); opacity: .85; }
+/* Proyectando: solo nombre y apellido, grandes y del mismo tamaño en toda la sala. */
+body.proyectando .puesto.nombre { gap: calc(var(--u) * .03); padding: 0 calc(var(--u) * .08); }
+body.proyectando .puesto.nombre .l1 { font-size: max(11px, calc(var(--u) * .35)); line-height: 1.06; }
+body.proyectando .puesto.nombre .l2 { font-size: max(10px, calc(var(--u) * .3)); line-height: 1.06; color: var(--tinta); opacity: .82; }
+.ley-proy { display: none; }
+body.proyectando .marca-txt { display: flex; align-items: center; gap: 22px; min-width: 0; }
+body.proyectando .ley-proy:not(:empty) { display: flex; flex-wrap: wrap; gap: 4px 14px; font-family: var(--f-num); font-size: 15px; letter-spacing: .02em; color: var(--suave); }
+.ley-proy span { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.ley-proy i { width: 12px; height: 12px; border-radius: 3px; }
 body.proyectando .cab.lect, body.proyectando .nfila.lect { font-size: max(11px, calc(var(--u) * .2)); }
 @media (pointer: coarse) { body.proyectando .acciones .btn { min-height: 44px; } }
 

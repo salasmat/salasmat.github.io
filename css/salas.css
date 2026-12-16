@@ -1,20 +1,21 @@
 /* =====================================================================
    Salas USM · estilos base
-   Mundo visual: «hoja de certamen». Papel cálido, tinta, líneas finas,
-   un solo acento (azul tinta). Títulos en Palatino, números y rótulos en
-   Bahnschrift, texto en Segoe UI. Todo con fuentes del sistema: funciona
-   sin internet. Ver DESIGN.md.
+   Mundo visual: «Acta», el documento oficial del departamento. Papel de
+   oficio, tinta negra, membrete con el escudo y doble filete, azul USM en
+   las acciones y oro solo en filetes. Títulos y versalitas en Sitka (serif
+   con tamaños ópticos), texto en Segoe UI, cifras en Bahnschrift. Todo con
+   fuentes del sistema: funciona sin internet. Ver css/acta.css.
    ===================================================================== */
 :root {
   color-scheme: light;
   /* superficies y tinta */
-  --papel: #f4f3ee; --superficie: #ffffff; --superficie-2: #f9f8f4;
-  --tinta: #16191f; --suave: #555b66; --tenue: #6b7079;
-  --linea: #e0ddd4; --linea-fuerte: #c6c2b6;
+  --papel: #f8f6f1; --superficie: #fffefb; --superficie-2: #f9f7f1;
+  --tinta: #1b1a17; --suave: #57544c; --tenue: #6c685e;
+  --linea: #e2ddd1; --linea-fuerte: #c9c2b2;
   /* acento único */
-  --acento: #0f4677; --acento-hover: #0b3861; --acento-suave: #e6eef6; --acento-tinta: #ffffff;
+  --acento: #123f70; --acento-hover: #0d3159; --acento-suave: #e7edf4; --acento-tinta: #ffffff;
   /* colores del escudo USM: azul (acento) y oro, este solo como filete */
-  --oro: #c98a1b;
+  --oro: #b8861f;
   --foco: #1f6fc0;
   /* estados */
   --ok: #1d6a44; --ok-bg: #e4f0e8;
@@ -25,34 +26,35 @@
   --mueble: #ece9e1; --mueble-borde: #d7d3c8;
   --silla: #ffffff; --bloq: #c7c3b8;
   --manual: #a3301d; --manual-bg: #f8e7e2;
-  --ocupado: #0f4677; --ocupado-tinta: #ffffff;
+  --ocupado: #123f70; --ocupado-tinta: #ffffff;
   /* tipografía */
   --f-texto: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
-  --f-titulo: "Palatino Linotype", "Book Antiqua", Palatino, "Iowan Old Style", Georgia, serif;
+  --f-titulo: "Sitka Heading", "Sitka Text", "Palatino Linotype", "Book Antiqua", Palatino, "Iowan Old Style", Georgia, serif;
+  --f-serif: "Sitka Text", "Palatino Linotype", "Book Antiqua", Palatino, "Iowan Old Style", Georgia, serif;
   --f-num: Bahnschrift, "DIN Alternate", "Roboto Condensed", "Arial Narrow", sans-serif;
   --f-estrecha: "Bahnschrift SemiCondensed", Bahnschrift, "Roboto Condensed", "Arial Narrow", sans-serif;
   /* forma y movimiento */
-  --r1: 3px; --r2: 5px; --r3: 8px;
-  --sombra: 0 1px 2px rgba(22, 25, 31, .06), 0 4px 14px rgba(22, 25, 31, .06);
+  --r1: 2px; --r2: 3px; --r3: 4px;
+  --sombra: 0 1px 2px rgba(27, 26, 23, .06), 0 6px 18px rgba(27, 26, 23, .07);
   --t-rapido: 120ms; --t-medio: 220ms; --curva: cubic-bezier(.2, .7, .2, 1);
   --ease-out: cubic-bezier(.23, 1, .32, 1); --t-press: 160ms;
 }
 :root[data-tema="oscuro"] {
   color-scheme: dark;
-  --papel: #111318; --superficie: #181b22; --superficie-2: #1d2129;
-  --tinta: #e7e9ee; --suave: #a4aab6; --tenue: #858c99;
-  --linea: #2a2f39; --linea-fuerte: #3a404c;
-  --acento: #9cc3ea; --acento-hover: #b8d5f1; --acento-suave: #172a3d; --acento-tinta: #0b1520;
-  --oro: #dba54a;
+  --papel: #13120f; --superficie: #1a1915; --superficie-2: #201e1a;
+  --tinta: #ebe7dd; --suave: #b0aa9b; --tenue: #918b7d;
+  --linea: #2e2b25; --linea-fuerte: #454036;
+  --acento: #a9c4e6; --acento-hover: #c2d6ef; --acento-suave: #1b2533; --acento-tinta: #0d1520;
+  --oro: #d4a64e;
   --foco: #7ea4ff;
   --ok: #7fcaa1; --ok-bg: #16291f;
   --mal: #f08b77; --mal-bg: #34201b;
   --esquina: #e8b35c; --aviso-bg: #2e2412;
   --pizarra: #07090c; --pizarra-tinta: #c9cdd6;
-  --mueble: #1d2128; --mueble-borde: #2b303a;
-  --silla: #262a33; --bloq: #4a505c;
+  --mueble: #22201b; --mueble-borde: #353128;
+  --silla: #27251f; --bloq: #514b40;
   --manual: #f08b77; --manual-bg: #34201b;
-  --ocupado: #9cc3ea; --ocupado-tinta: #0b1520;
+  --ocupado: #a9c4e6; --ocupado-tinta: #0d1520;
   --sombra: 0 1px 2px rgba(0, 0, 0, .3), 0 6px 18px rgba(0, 0, 0, .25);
 }
 

@@ -1,0 +1,184 @@
+/* =====================================================================
+   Salas USM · mundo «Acta»
+   Va después de salas.css y de la hoja de cada página. El sistema se
+   presenta como un documento del departamento: membrete centrado con el
+   escudo y doble filete, índice al margen con números romanos, campos
+   subrayados como en un formulario en papel, sellos para elegir y
+   versalitas en Sitka para los rótulos. El oro del escudo va solo en
+   filetes y en el número del paso actual.
+   ===================================================================== */
+
+/* versalitas: rótulos, encabezados de tabla, grupos */
+.rotulo, th, .lista h3, .elegir-salas h3, .grupo-op h3, .estado, .publicado > b, .demo,
+.tabla-ev td[data-l]::before, .vers {
+  font-family: var(--f-serif); font-weight: 400; font-size: 14px; font-variant: small-caps; text-transform: lowercase; letter-spacing: .07em; color: var(--suave);
+}
+th { font-size: 14px; }
+.estado.pub { color: var(--ok); }
+.publicado > b { color: var(--ok); font-size: 15px; }
+.demo { background: var(--aviso-bg); color: var(--esquina); font-size: 13px; padding: 0 7px 1px; }
+h1, h2 { font-weight: 600; }
+
+/* ---------- membrete ---------- */
+.top.membrete { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 10px 24px; padding: 18px 32px 12px; margin-bottom: 0; border-bottom: 0; max-width: 1400px; }
+.membrete .mem-lado { font-family: var(--f-serif); font-style: italic; font-size: 14.5px; line-height: 1.35; color: var(--suave); }
+.membrete .marca { flex-direction: column; gap: 4px; text-align: center; }
+.membrete .escudo { height: 50px; }
+.membrete .marca-txt { padding: 0; border: 0; }
+.membrete .marca-txt::before { content: none; }
+.membrete h1 { font-size: 19px; line-height: 1.2; letter-spacing: 0; }
+.membrete .sub { margin-top: 1px; font-family: var(--f-serif); font-variant: small-caps; text-transform: lowercase; letter-spacing: .08em; font-size: 13.5px; color: var(--suave); }
+.membrete .acciones { justify-self: end; }
+.regla-doble { max-width: calc(1400px - 64px); height: 5px; margin: 0 auto 30px; border-top: 1px solid var(--tinta); border-bottom: 1px solid var(--tinta); width: calc(100% - 64px); }
+:root[data-tema="oscuro"] .regla-doble { border-color: var(--linea-fuerte); }
+@media (max-width: 820px) {
+  .top.membrete { grid-template-columns: minmax(0, 1fr); justify-items: center; padding: 16px 16px 10px; }
+  .membrete .mem-lado { display: none; }
+  .membrete .acciones { justify-self: center; }
+  .regla-doble { width: calc(100% - 32px); margin-bottom: 20px; }
+}
+.usuario b { font-weight: 600; }
+
+/* ---------- hojas y botones ---------- */
+.tarjeta { background: var(--superficie); border-color: var(--linea); box-shadow: none; }
+.btn { border-radius: var(--r1); }
+.btn.prim { letter-spacing: .01em; }
+.firma { padding-top: 30px; }
+.firma span { font-family: var(--f-serif); }
+
+/* ---------- campos: subrayados, como en un formulario en papel ---------- */
+.campo label { font-weight: 400; color: var(--suave); font-size: 13.5px; margin-bottom: 2px; }
+.campo input, .buscar { border: 0; border-bottom: 1.5px solid var(--tinta); border-radius: 0; background: transparent; padding: 8px 1px 6px; min-height: 40px; }
+.campo input:hover { border-bottom-color: var(--acento); }
+.campo input:focus, .buscar:focus { outline: none; box-shadow: none; border-bottom: 2px solid var(--acento); padding-bottom: 5.5px; }
+:root[data-tema="oscuro"] .campo input, :root[data-tema="oscuro"] .buscar { border-bottom-color: var(--suave); }
+.campo .ayuda { font-family: var(--f-serif); font-style: italic; font-size: 13px; }
+
+/* ---------- acceso ---------- */
+.acceso { min-height: calc(100dvh - 300px); }
+.acceso-caja { background: transparent; border: 0; width: min(380px, 100%); padding: 8px 0 0; gap: 22px; }
+.acceso-caja h2 { text-align: center; font-size: 30px; }
+.acceso-caja .intro { text-align: center; font-family: var(--f-serif); font-style: italic; font-size: 15.5px; margin-top: -14px; }
+.acceso-caja .btn.prim { min-height: 48px; font-size: 15.5px; margin-top: 6px; }
+.acceso-nota { font-size: 13px; }
+
+/* ---------- inicio ---------- */
+.inicio-cab h2 { font-size: 30px; }
+.inicio-cab p { font-family: var(--f-serif); font-style: italic; font-size: 15px; }
+.vacio p:first-child { font-weight: 600; }
+.vacio p + p { font-family: var(--f-serif); font-style: italic; }
+
+/* ---------- asistente: índice al margen y hoja del paso ---------- */
+#asistente:not([hidden]) { display: grid; grid-template-columns: 210px minmax(0, 1fr); gap: 0 44px; align-items: start; }
+#asistente .volver { grid-column: 1; grid-row: 1; margin: 0 0 14px; }
+#asistente .pasos { grid-column: 1; grid-row: 2; position: sticky; top: 18px; }
+#asistente .paso { grid-column: 2; grid-row: 1 / span 3; min-width: 0; }
+.pasos { display: flex; flex-direction: column; margin: 0; counter-reset: none; border-top: 1px solid var(--tinta); }
+.pasos li + li::before { content: none; }
+.pasos li { border-bottom: 1px solid var(--linea); }
+.pasos button { flex-direction: row; align-items: baseline; gap: 0; padding: 10px 0; font-size: 15px; text-align: left; color: var(--suave); }
+.pasos .num { width: 36px; height: auto; flex: none; display: inline-block; background: none; border: 0; border-radius: 0; font-family: var(--f-serif); font-size: 15px; font-weight: 400; color: var(--tenue); text-align: left; }
+.pasos .ok { margin-left: auto; align-self: center; width: 15px; height: 15px; color: var(--acento); }
+.pasos li.hecho button { color: var(--tinta); }
+.pasos li.hecho .num { background: none; color: var(--tenue); }
+.pasos button[aria-current="step"] { color: var(--tinta); font-weight: 600; }
+.pasos button[aria-current="step"] .num { background: none; color: var(--oro); font-weight: 600; }
+.pasos button[aria-current="step"]::after { content: ""; margin-left: auto; align-self: center; width: 7px; height: 7px; border-radius: 50%; background: var(--oro); }
+.pasos button:disabled { color: var(--tenue); }
+@media (hover: hover) and (pointer: fine) { .pasos button:not(:disabled):hover { color: var(--tinta); } .pasos button:not(:disabled):hover .num { color: var(--tinta); } }
+.pasos button:not(:disabled):active .num { transform: none; }
+
+.paso > .tarjeta { background: transparent; border: 0; padding: 0; }
+.paso h2 { font-size: 32px; line-height: 1.15; letter-spacing: -.01em; margin-bottom: 8px; }
+#paso > .tarjeta > h2:first-child::before, #paso > h2:first-child::before { content: var(--n, ""); color: var(--oro); margin-right: 12px; }
+.paso p.intro { font-family: var(--f-serif); font-size: 16.5px; line-height: 1.5; margin-bottom: 24px; }
+.pie { margin: 32px 0 0; padding: 16px 0; border-radius: 0; border-top: 1px solid var(--linea); background: color-mix(in srgb, var(--papel) 94%, transparent); }
+.pie .btn.prim { min-height: 44px; padding-inline: 22px; }
+
+@media (max-width: 960px) {
+  #asistente:not([hidden]) { grid-template-columns: minmax(0, 1fr); }
+  #asistente .volver, #asistente .pasos, #asistente .paso { grid-column: 1; grid-row: auto; }
+  #asistente .pasos { position: static; flex-direction: row; overflow-x: auto; margin-bottom: 22px; border-bottom: 1px solid var(--linea); }
+  .pasos li { border: 0; flex: none; }
+  .pasos button { padding: 10px 14px 10px 0; font-size: 14px; }
+  .pasos .num { width: auto; margin-right: 6px; }
+  .pasos .ok, .pasos button[aria-current="step"]::after { display: none; }
+  .pasos button:not([aria-current="step"]) .tit { display: none; }
+}
+
+/* cifras del paso: una línea de libro, entre filetes */
+.barra { background: transparent; border: 0; border-top: 1px solid var(--tinta); border-bottom: 1px solid var(--linea); border-radius: 0; padding: 10px 0; font-family: var(--f-serif); font-size: 15px; }
+.barra b { font-size: 18px; }
+
+/* ---------- salas ---------- */
+.elegir-salas { border-right-color: var(--linea); }
+.elegir-salas label:has(input:checked) { background: var(--acento-suave); }
+.op-sala { background: var(--superficie-2); border-color: var(--linea); }
+.pestanas { border-bottom-color: var(--linea); }
+.pestanas button { font-family: var(--f-num); }
+
+/* ---------- cursos: renglones con sellos ---------- */
+.cursos { display: block; border-top: 1px solid var(--tinta); }
+.curso { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 4px 18px; align-items: baseline; border: 0; border-bottom: 1px solid var(--linea); border-radius: 0; padding: 16px 0 18px; background: transparent; }
+.curso.sel { border-color: var(--linea); box-shadow: none; }
+.curso .cab { display: contents; }
+.curso .cab b { grid-column: 1; grid-row: 1 / span 2; font-family: var(--f-titulo); font-size: 21px; font-weight: 600; letter-spacing: 0; }
+.curso .cab span { grid-column: 2; font-family: var(--f-serif); font-size: 14px; }
+.curso.sel .cab span { color: var(--acento); }
+.curso .chips-par { grid-column: 2; margin-top: 4px; gap: 8px; }
+.chips-par button { min-height: 34px; padding: 4px 14px; border-radius: var(--r1); border-color: var(--tinta); background: var(--superficie); font-family: var(--f-texto); font-size: 14px; font-weight: 500; }
+:root[data-tema="oscuro"] .chips-par button { border-color: var(--linea-fuerte); }
+.chips-par button.todo[aria-pressed="false"] { border-style: dashed; color: var(--suave); }
+.chips-par button[aria-pressed="true"] { background: var(--acento); border-color: var(--acento); color: var(--acento-tinta); }
+@media (max-width: 560px) { .curso { grid-template-columns: minmax(0, 1fr); } .curso .cab b { grid-row: auto; } .curso .cab span, .curso .chips-par { grid-column: 1; } }
+
+/* ---------- mezcla y alumnos ---------- */
+.tarj-radio { border-radius: var(--r2); }
+.tarj-radio b { font-family: var(--f-serif); font-size: 15.5px; }
+.tarj-radio small { font-size: 13.5px; }
+.filtros button { border-radius: var(--r1); }
+.filtros button[aria-pressed="true"] { background: var(--acento); border-color: var(--acento); color: var(--acento-tinta); }
+.tabla-alumnos, .lista-sala { border-radius: var(--r2); }
+
+/* ---------- resultado ---------- */
+.publicado { border-radius: var(--r2); }
+.publicado code { font-family: var(--f-num); font-size: 15px; letter-spacing: .02em; }
+
+/* ---------- administración ---------- */
+.adm-pest button { font-family: var(--f-serif); font-size: 16px; }
+
+/* ---------- puestos con nombre: celda de tinta con el color del curso en el canto ---------- */
+.puesto.nombre { background: var(--superficie); border: 1px solid color-mix(in srgb, var(--tinta) 70%, var(--superficie)); border-radius: 1px;
+  box-shadow: inset 0 max(3px, calc(var(--u) * .075)) 0 var(--c); padding-top: max(2px, calc(var(--u) * .05)); }
+.puesto.nombre.adelante { box-shadow: inset 0 max(3px, calc(var(--u) * .075)) 0 var(--c), inset 0 0 0 2px var(--esquina); }
+:root[data-tema="oscuro"] .puesto.nombre { border-color: var(--linea-fuerte); }
+.pizarra { border-radius: 0; font-family: var(--f-serif); font-variant: small-caps; text-transform: lowercase; letter-spacing: .3em; font-size: 13px; }
+
+/* ---------- link del ayudante ---------- */
+/* portada: membrete centrado, como el ingreso */
+.portada-caja { background: transparent; border: 0; align-items: center; text-align: center; width: min(440px, 100%); gap: 4px; }
+.portada-escudo { align-self: center; height: 78px; margin-bottom: 18px; }
+.portada-caja h1 { font-size: 32px; font-weight: 600; }
+.portada-msg { font-family: var(--f-serif); font-style: italic; font-size: 16px; }
+.portada-caja h1 + .portada-msg::before { content: ""; display: block; width: 110px; height: 5px; margin: 14px auto 18px; border-top: 1px solid var(--oro); border-bottom: 1px solid var(--oro); }
+.codigo-form { border-top: 0; align-items: stretch; width: min(360px, 100%); text-align: left; padding-top: 18px; }
+.codigo-fila input { border: 0; border-bottom: 1.5px solid var(--tinta); border-radius: 0; background: transparent; padding-inline: 1px; }
+.codigo-fila input:focus-visible { outline: none; border-bottom: 2px solid var(--acento); }
+.espera { align-items: center; border-top: 0; }
+.portada-depto { border-top: 1px solid var(--linea); align-self: stretch; font-family: var(--f-serif); font-size: 13px; }
+.portada-depto .inst { font-size: 13px; }
+
+/* barra de la vista: el doble filete del membrete */
+.barra-ay { border-bottom: 3px double var(--tinta); }
+:root[data-tema="oscuro"] .barra-ay { border-bottom-color: var(--linea-fuerte); }
+.ay-titulo h1 { font-weight: 600; }
+.ay-titulo .sub { font-family: var(--f-serif); font-style: italic; font-size: 14.5px; letter-spacing: 0; }
+.ay-hora .rotulo { font-size: 13px; }
+.restante { font-family: var(--f-serif); font-style: italic; font-size: 16px; color: var(--oro); }
+.restante.urgente { color: var(--esquina); }
+.pestanas-ay button { font-family: var(--f-titulo); font-size: 16px; letter-spacing: 0; }
+.lado { border-radius: var(--r2); }
+body.proyectando .ay-titulo h1 { flex: none; max-width: 60%; }
+
+/* Sitka trae cifras de texto: en códigos, horas y títulos van alineadas */
+h1, h2, .curso .cab b, .barra, .pestanas-ay button, .pasos .num, .ay-titulo .sub { font-variant-numeric: lining-nums tabular-nums; }
