@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Distribución de salas · Administración</title>
+<script>(function(){var t=null;try{t=localStorage.getItem('salas-usm-tema')}catch(e){}if(t!=='claro'&&t!=='oscuro'){t=(window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches)?'oscuro':'claro'}document.documentElement.setAttribute('data-tema',t)})();</script>
+<link rel="stylesheet" href="css/salas.css?v=7">
+<link rel="stylesheet" href="css/profesor.css?v=11">
+<link rel="stylesheet" href="css/admin.css?v=1">
+</head>
+<body>
+<header class="top">
+  <div>
+    <h1>Administración</h1>
+    <p class="sub">Departamento de Matemática · Campus Vitacura</p>
+  </div>
+  <div class="acciones">
+    <span class="usuario" id="usuario"></span>
+    <button type="button" class="btn fantasma" id="btnTema" title="Cambiar entre tema claro y oscuro">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M8 2a6 6 0 0 0 0 12z" fill="currentColor"/></svg>Tema
+    </button>
+  </div>
+</header>
+
+<section id="acceso" class="contenedor" hidden></section>
+
+<main class="contenedor" hidden>
+  <nav class="pestanas adm-pest" id="pestanas" role="tablist" aria-label="Secciones">
+    <button type="button" role="tab" data-ver="cursos" aria-selected="true">Listas de curso</button>
+    <button type="button" role="tab" data-ver="profes" aria-selected="false">Profesores</button>
+    <button type="button" role="tab" data-ver="semestre" aria-selected="false">Semestre</button>
+  </nav>
+
+  <!-- Listas de curso -->
+  <section id="v-cursos" class="adm-vista">
+    <div class="tarjeta adm-bloque">
+      <div class="adm-cab">
+        <div>
+          <h2>Cargar listas de curso</h2>
+          <p class="intro">Un Excel por curso, como lo entrega el sistema de la universidad. Se leen en este computador: a la base solo llegan el nombre, el rol y el paralelo de cada alumno. El RUT, si viene, se descarta.</p>
+        </div>
+        <span class="adm-sem" id="semCursos"></span>
+      </div>
+      <label class="soltar" id="soltar">
+        <input type="file" id="archivos" accept=".xlsx,.csv" multiple>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M12 18v-6M9 15l3-3 3 3"/></svg>
+        <span><b>Elige los archivos</b> o arrástralos aquí</span>
+        <small>.xlsx o .csv · puedes elegir varios a la vez</small>
+      </label>
+      <div id="revision"></div>
+    </div>
+
+    <div class="tarjeta adm-bloque">
+      <h2>Cursos de este semestre</h2>
+      <p class="intro">Cada lista se carga una vez y se puede actualizar una vez más (por ejemplo, después del período de retiro). Al actualizar, quienes ya no aparecen dejan de estar disponibles para nuevas distribuciones.</p>
+      <div id="tablaCursos"></div>
+    </div>
+  </section>
+
+  <!-- Profesores -->
+  <section id="v-profes" class="adm-vista" hidden>
+    <div class="tarjeta adm-bloque">
+      <h2>Agregar profesores</h2>
+      <p class="intro">Desde un Excel con nombres y apellidos, o escribiendo un profesor por línea. El usuario y la clave inicial son la inicial del nombre, un punto y el primer apellido (por ejemplo <span class="mono">n.soto</span>). Al entrar por primera vez, cada profesor debe elegir su propia clave.</p>
+      <div class="adm-dos">
+        <label class="soltar chico" id="soltarProf">
+          <input type="file" id="archivoProf" accept=".xlsx,.csv">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M12 18v-6M9 15l3-3 3 3"/></svg>
+          <span><b>Excel de profesores</b></span>
+          <small>nombre y dos apellidos</small>
+        </label>
+        <div class="campo">
+          <label for="textoProf">O escríbelos aquí</label>
+          <textarea id="textoProf" rows="4" placeholder="Nicolás Soto Gómez&#10;María José Rojas Pérez"></textarea>
+          <button type="button" class="btn" id="btnLeerTexto">Revisar</button>
+        </div>
+      </div>
+      <div id="revisionProf"></div>
+    </div>
+
+    <div class="tarjeta adm-bloque">
+      <h2>Cuentas</h2>
+      <div id="tablaProfes"></div>
+    </div>
+  </section>
+
+  <!-- Semestre -->
+  <section id="v-semestre" class="adm-vista" hidden>
+    <div class="tarjeta adm-bloque adm-angosto">
+      <h2>Semestre</h2>
+      <p class="intro">Las listas de curso pertenecen a un semestre. Al cambiarlo, los profesores dejan de ver los cursos del semestre anterior y se cargan las listas nuevas. Las evaluaciones ya hechas no se borran.</p>
+      <form id="fSemestre" class="adm-sem-form">
+        <div class="campo"><label for="semNuevo">Semestre actual</label><input id="semNuevo" placeholder="2027-1" pattern="\d{4}-[12]" inputmode="numeric"></div>
+        <button type="submit" class="btn prim">Cambiar semestre</button>
+      </form>
+    </div>
+  </section>
+</main>
+
+<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+<footer class="firma">Diseñado y desarrollado por <span>Nicolás Soto Gómez</span></footer>
+
+<script src="js/sorteo.js?v=6"></script>
+<script src="js/datos-ficticios.js?v=2"></script>
+<script src="js/datos.js?v=4"></script>
+<script src="js/config.js?v=2"></script>
+<script src="js/nube.js?v=2"></script>
+<script src="js/datos-nube.js?v=1"></script>
+<script src="js/sesion.js?v=2"></script>
+<script src="js/xlsx.js?v=1"></script>
+<script src="js/importar.js?v=1"></script>
+<script src="js/admin.js?v=1"></script>
+</body>
+</html>

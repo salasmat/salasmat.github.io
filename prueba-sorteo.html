@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prueba del sorteo · Campus Vitacura</title>
+<script>(function(){var t=null;try{t=localStorage.getItem('salas-usm-tema')}catch(e){}if(t!=='claro'&&t!=='oscuro'){t=(window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches)?'oscuro':'claro'}document.documentElement.setAttribute('data-tema',t)})();</script>
+<link rel="stylesheet" href="css/salas.css?v=7">
+<style>
+.marco.sorteo { grid-template-columns: 320px minmax(0, 1fr); }
+@media (max-width: 900px) { .marco.sorteo { grid-template-columns: minmax(0, 1fr); } }
+.config { position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow-y: auto; display: flex; flex-direction: column; gap: 14px; }
+.config h3 { font-size: 13px; font-weight: 650; margin-bottom: 6px; }
+.config textarea { width: 100%; min-height: 70px; padding: 6px 8px; border: 1px solid var(--linea); border-radius: 8px; background: var(--papel); font: 13px/1.4 ui-monospace, Consolas, monospace; resize: vertical; }
+.config input[type=text] { width: 100%; padding: 6px 8px; border: 1px solid var(--linea); border-radius: 8px; background: var(--papel); }
+.salas-check { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px 6px; font-size: 13px; }
+.salas-check label { display: flex; gap: 5px; align-items: center; cursor: pointer; white-space: nowrap; }
+.salas-check .g { grid-column: 1 / -1; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--suave); margin-top: 6px; }
+.btns { display: flex; flex-wrap: wrap; gap: 6px; }
+.btn.prim { background: var(--acento); border-color: var(--acento); color: var(--acento-tinta); font-weight: 600; }
+.pest { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+.pest button { border: 1px solid var(--linea); background: var(--superficie); border-radius: 999px; padding: 4px 12px; cursor: pointer; }
+.pest button[aria-selected="true"] { background: var(--acento); color: var(--acento-tinta); border-color: var(--acento); }
+.colores { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12.5px; color: var(--suave); margin: 10px 0 4px; }
+.colores i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+.metricas td.mejor { color: var(--ok); font-weight: 650; }
+.busca { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; }
+.busca input { flex: 1; padding: 6px 10px; border: 1px solid var(--linea); border-radius: 8px; background: var(--papel); }
+.nota { font-size: 12.5px; color: var(--suave); }
+</style>
+</head>
+<body>
+<header class="top">
+  <div>
+    <h1>Prueba del sorteo</h1>
+    <p class="sub">Campus Vitacura · fase 2 · alumnos ficticios para probar las reglas de mezcla</p>
+  </div>
+  <div class="acciones">
+    <a class="btn" href="catalogo-salas.html" style="text-decoration:none">Catálogo de salas</a>
+    <button type="button" class="btn" id="btnTema">Tema</button>
+  </div>
+</header>
+
+<main class="marco sorteo">
+  <aside class="tarjeta config">
+    <div>
+      <h3>Cursos ficticios</h3>
+      <textarea id="cursos" spellcheck="false">MAT021: 100=40, 101=38, 102=35
+MAT022: 200=30, 201=25</textarea>
+      <p class="nota">Una línea por curso: «CURSO: paralelo=alumnos, …».</p>
+    </div>
+    <div>
+      <h3>Salas</h3>
+      <div class="salas-check" id="salas"></div>
+      <p class="nota" id="capTotal"></p>
+    </div>
+    <div>
+      <h3>Uso de las salas</h3>
+      <div class="radios" style="gap:8px">
+        <select id="patron">
+          <option value="todas">Todas las sillas</option>
+          <option value="alternado" selected>Una silla por medio</option>
+          <option value="sugerido">Patrón del certamen conjunto (si la sala lo tiene)</option>
+        </select>
+        <label class="check"><input type="checkbox" id="filaPorMedio"> Fila por medio</label>
+        <select id="pared">
+          <option value="ninguna">Usar las columnas de la pared</option>
+          <option value="ambas">No usar las columnas de la pared</option>
+        </select>
+        <select id="llenado">
+          <option value="adelante">Llenar desde adelante</option>
+          <option value="repartir">Repartir en toda la sala</option>
+        </select>
+      </div>
+    </div>
+    <div>
+      <h3>Reparto entre salas</h3>
+      <div class="radios" style="gap:8px">
+        <select id="reparto">
+          <option value="mezclado">Todos mezclados</option>
+          <option value="paralelo">Cada paralelo junto</option>
+          <option value="curso">Cada curso junto</option>
+        </select>
+        <select id="llenarSalas">
+          <option value="parejo">Salas llenas de forma pareja</option>
+          <option value="orden">Llenar una sala antes de la siguiente</option>
+        </select>
+      </div>
+    </div>
+    <div>
+      <h3>Reglas de mezcla</h3>
+      <div class="radios">
+        <label><input type="checkbox" data-regla="paralelo" checked> Separar compañeros de paralelo</label>
+        <label><input type="checkbox" data-regla="curso" checked> Intercalar cursos</label>
+        <label><input type="checkbox" data-regla="apellido" checked> Separar apellidos iguales</label>
+        <label><input type="checkbox" data-regla="historial" checked> No repetir vecinos del sorteo anterior</label>
+        <label><input type="checkbox" data-regla="adelante" checked> Ubicar adelante a los marcados</label>
+      </div>
+      <div class="fila2" style="margin-top:8px;align-items:center">
+        <span class="nota">Marcar al azar para «adelante»</span>
+        <input type="number" id="nAdelante" min="0" value="6">
+      </div>
+    </div>
+    <div>
+      <h3>Semilla</h3>
+      <input type="text" id="semilla" value="certamen-1">
+      <p class="nota">La misma semilla da siempre el mismo resultado.</p>
+    </div>
+    <div class="btns">
+      <button type="button" class="btn prim" id="btnSortear">Sortear</button>
+      <button type="button" class="btn" id="btnOtra">Otra semilla</button>
+      <button type="button" class="btn" id="btnSiguiente" disabled title="Sortea de nuevo usando este resultado como historial">Simular el certamen siguiente</button>
+    </div>
+  </aside>
+
+  <section>
+    <div class="tarjeta" id="resumen" style="margin-bottom:16px"></div>
+    <div class="tarjeta">
+      <div class="busca"><input type="search" id="buscar" placeholder="Buscar un alumno por nombre o rol…" aria-label="Buscar alumno"><span class="nota" id="buscarRes"></span></div>
+      <div class="pest" id="pestanas" role="tablist"></div>
+      <div class="colores" id="colores"></div>
+      <div class="lienzo" id="lienzo"></div>
+    </div>
+  </section>
+</main>
+
+<footer class="firma">Diseñado y desarrollado por <span>Nicolás Soto Gómez</span></footer>
+
+<script src="js/salas-datos.js?v=2"></script>
+<script src="js/salas-motor.js?v=6"></script>
+<script src="js/salas-vista.js?v=8"></script>
+<script src="js/sorteo.js?v=4"></script>
+<script src="js/datos-ficticios.js?v=1"></script>
+<script src="js/prueba-sorteo.js?v=4"></script>
+</body>
+</html>

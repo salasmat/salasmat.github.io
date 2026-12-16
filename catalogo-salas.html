@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Catálogo de salas · Campus Vitacura</title>
+<script>(function(){var t=null;try{t=localStorage.getItem('salas-usm-tema')}catch(e){}if(t!=='claro'&&t!=='oscuro'){t=(window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches)?'oscuro':'claro'}document.documentElement.setAttribute('data-tema',t)})();</script>
+<link rel="stylesheet" href="css/salas.css?v=7">
+</head>
+<body>
+<header class="top">
+  <div>
+    <h1>Catálogo de salas</h1>
+    <p class="sub">Departamento de Matemática · Campus Vitacura · fase 1: salas y opciones de uso</p>
+  </div>
+  <div class="acciones">
+    <div class="tabs" role="tablist">
+      <button type="button" role="tab" id="tabSala" aria-selected="true">Sala</button>
+      <button type="button" role="tab" id="tabResumen" aria-selected="false">Resumen de las 35</button>
+    </div>
+    <button type="button" class="btn" id="btnTema" title="Cambiar entre tema claro y oscuro">Tema</button>
+  </div>
+</header>
+
+<main id="vistaSala" class="marco">
+  <nav class="tarjeta lista" id="lista" aria-label="Salas"></nav>
+
+  <section class="tarjeta">
+    <div class="cab-sala"><h2 id="salaNombre"></h2><span class="grupo" id="salaGrupo"></span></div>
+    <p class="desc" id="salaDesc"></p>
+    <div class="chips" id="chips"></div>
+    <div class="lienzo" id="lienzo"></div>
+    <div class="leyenda">
+      <span><i></i>Disponible</span>
+      <span><i class="oc"></i>Se ocupa (n.º = orden)</span>
+      <span><i class="pt"></i>Fuera del patrón / fila por medio</span>
+      <span><i class="es"></i>Columna de la pared</span>
+      <span><i class="ma"></i>Bloqueado a mano</span>
+      <span><i class="fz"></i>Habilitado a mano</span>
+    </div>
+    <p class="opciones ayuda" style="position:static;margin-top:10px">Clic en una silla para bloquearla o habilitarla; clic en un número de fila o de columna para bloquear la fila o la columna completa.</p>
+  </section>
+
+  <aside class="tarjeta opciones" id="opciones">
+    <div>
+      <h3>Patrón de sillas</h3>
+      <div class="radios" id="patrones"></div>
+    </div>
+    <div>
+      <label class="check"><input type="checkbox" id="filaPorMedio"> Usar fila por medio</label>
+    </div>
+    <div>
+      <h3>Columnas de la pared</h3>
+      <select id="pared">
+        <option value="ninguna">Usar las columnas de la pared</option>
+        <option value="ambas">No usar ninguna de las dos</option>
+        <option value="izq">No usar la de la izquierda</option>
+        <option value="der">No usar la de la derecha</option>
+      </select>
+      <p class="ayuda">La primera columna de la izquierda y la última de la derecha, pegadas a la pared. En los anfiteatros, el extremo de cada fila.</p>
+    </div>
+    <div>
+      <h3>Simular un curso</h3>
+      <div class="fila2">
+        <input type="number" id="alumnos" min="0" step="1" value="0" aria-label="Cantidad de alumnos">
+        <select id="modo" aria-label="Cómo llenar la sala">
+          <option value="adelante">Desde adelante</option>
+          <option value="repartir">Toda la sala</option>
+        </select>
+      </div>
+      <p class="ayuda">«Desde adelante» llena filas completas desde la pizarra. «Toda la sala» reparte a los alumnos en todas las filas, dejando espacio entre ellos.</p>
+    </div>
+    <div>
+      <h3>Capacidad</h3>
+      <div class="numeros" id="numeros"></div>
+      <p class="aviso" id="aviso" hidden></p>
+    </div>
+    <button type="button" class="btn" id="btnLimpiar">Quitar todos los bloqueos de esta sala</button>
+  </aside>
+</main>
+
+<main id="vistaResumen" class="resumen" hidden>
+  <div class="tarjeta">
+    <table>
+      <thead><tr><th>Sala</th><th>Sector</th><th class="n">Catálogo</th><th class="n">Dibujo</th><th>Coincide</th><th class="n">Una por medio</th><th class="n">Patrón anterior</th></tr></thead>
+      <tbody id="tablaResumen"></tbody>
+    </table>
+  </div>
+</main>
+
+<footer class="firma">Diseñado y desarrollado por <span>Nicolás Soto Gómez</span></footer>
+
+<script src="js/salas-datos.js?v=2"></script>
+<script src="js/salas-motor.js?v=6"></script>
+<script src="js/salas-vista.js?v=8"></script>
+<script src="js/catalogo.js?v=4"></script>
+</body>
+</html>

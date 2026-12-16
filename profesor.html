@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Distribución de salas · Profesores</title>
+<script>(function(){var t=null;try{t=localStorage.getItem('salas-usm-tema')}catch(e){}if(t!=='claro'&&t!=='oscuro'){t=(window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches)?'oscuro':'claro'}document.documentElement.setAttribute('data-tema',t)})();</script>
+<link rel="stylesheet" href="css/salas.css?v=7">
+<link rel="stylesheet" href="css/profesor.css?v=11">
+</head>
+<body>
+<header class="top">
+  <div>
+    <h1>Distribución de salas</h1>
+    <p class="sub">Departamento de Matemática · Campus Vitacura</p>
+  </div>
+  <div class="acciones">
+    <span class="usuario" id="usuario"></span>
+    <button type="button" class="btn fantasma" id="btnTema" title="Cambiar entre tema claro y oscuro">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M8 2a6 6 0 0 0 0 12z" fill="currentColor"/></svg>Tema
+    </button>
+  </div>
+</header>
+
+<section id="acceso" class="contenedor" hidden></section>
+
+<main class="contenedor" hidden>
+  <section id="inicio" hidden></section>
+  <section id="asistente" hidden>
+    <button type="button" class="volver" data-ir="inicio"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3L5 8l5 5"/></svg>Evaluaciones</button>
+    <ol class="pasos" id="pasos" aria-label="Pasos"></ol>
+    <div class="paso" id="paso"></div>
+  </section>
+</main>
+
+<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+<footer class="firma">Diseñado y desarrollado por <span>Nicolás Soto Gómez</span></footer>
+
+<script src="js/salas-datos.js?v=3"></script>
+<script src="js/salas-motor.js?v=6"></script>
+<script src="js/salas-vista.js?v=8"></script>
+<script src="js/sorteo.js?v=6"></script>
+<script src="js/datos-ficticios.js?v=2"></script>
+<script src="js/datos.js?v=4"></script>
+<script src="js/config.js?v=2"></script>
+<script src="js/nube.js?v=2"></script>
+<script src="js/datos-nube.js?v=1"></script>
+<script src="js/sesion.js?v=2"></script>
+<script src="js/pdf-lista.js?v=2"></script>
+<script src="js/excel-lista.js?v=1"></script>
+<script src="js/profesor.js?v=8"></script>
+</body>
+</html>
