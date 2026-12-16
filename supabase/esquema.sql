@@ -1,0 +1,443 @@
+-- =====================================================================
+-- Salas USM · base de datos (Supabase / Postgres)
+--
+-- Cómo usarlo: en Supabase, abre «SQL Editor», pega TODO este archivo y
+-- presiona «Run». Se puede correr de nuevo sin perder datos (usa
+-- «if not exists» y «create or replace»).
+--
+-- Ideas principales:
+-- * Las cuentas de profesores las crea solo el administrador (no hay
+--   registro abierto). El correo de cada cuenta es inventado
+--   (usuario@salas.invalid): nunca se envían correos.
+-- * Ninguna tabla se puede escribir directamente desde la página: todo
+--   cambio pasa por funciones que revisan quién lo pide.
+-- * El link del ayudante es una función pública que responde solo por
+--   código, aplica el horario (abre 15 minutos antes, vence al terminar
+--   el día siguiente) con la hora del servidor y entrega nombre, curso y
+--   paralelo de cada puesto. Nunca el rol ni las marcas «adelante».
+-- * No se guarda el RUT.
+-- =====================================================================
+
+create extension if not exists pgcrypto with schema extensions;
+
+-- ---------- ajustes generales (una sola fila) ----------
+create table if not exists public.ajustes (
+  id int primary key default 1 check (id = 1),
+  semestre text not null default '2027-1',
+  zona text not null default 'America/Santiago',
+  minutos_antes int not null default 15,
+  dominio text not null default 'salas.invalid'
+);
+insert into public.ajustes (id) values (1) on conflict (id) do nothing;
+
+create or replace function public.semestre_actual() returns text
+language sql stable security definer set search_path = '' as $$ select semestre from public.ajustes where id = 1 $$;
+
+-- ---------- perfiles (uno por cuenta) ----------
+create table if not exists public.perfiles (
+  id uuid primary key references auth.users (id) on delete cascade,
+  usuario text not null unique,
+  nombre text not null,
+  rol text not null default 'profesor' check (rol in ('profesor', 'admin')),
+  debe_cambiar_clave boolean not null default true,
+  activo boolean not null default true,
+  creado timestamptz not null default now(),
+  ultimo_acceso timestamptz
+);
+
+-- ---------- cursos y alumnos (por semestre) ----------
+create table if not exists public.cursos (
+  semestre text not null,
+  codigo text not null,
+  cargas int not null default 0,          -- 1 = primera carga, 2 = ya se actualizó una vez
+  actualizado timestamptz not null default now(),
+  primary key (semestre, codigo)
+);
+
+create table if not exists public.alumnos (
+  id uuid primary key default gen_random_uuid(),
+  semestre text not null,
+  curso text not null,
+  paralelo text not null,
+  nombre text not null,                   -- «Nombres Apellidos», como se muestra
+  apellidos text[] not null default '{}',
+  rol text,                               -- rol USM; sin RUT
+  clave text not null,                    -- para reconocer al mismo alumno al actualizar la lista
+  activo boolean not null default true,
+  unique (semestre, curso, clave)
+);
+create index if not exists alumnos_semestre_curso on public.alumnos (semestre, curso, paralelo) where activo;
+
+-- ---------- evaluaciones ----------
+create table if not exists public.evaluaciones (
+  id uuid primary key default gen_random_uuid(),
+  autor uuid not null default auth.uid() references public.perfiles (id) on delete cascade,
+  semestre text not null default public.semestre_actual(),
+  nombre text not null,
+  fecha date,
+  hora_inicio time,
+  hora_termino time,
+  estado text not null default 'borrador' check (estado in ('borrador', 'publicada')),
+  codigo text unique,
+  datos jsonb not null default '{}'::jsonb,   -- salas, cursos, mezcla, adelante, excluidos, resultado…
+  creado timestamptz not null default now(),
+  actualizado timestamptz not null default now()
+);
+create index if not exists evaluaciones_autor on public.evaluaciones (autor);
+
+-- =====================================================================
+-- Funciones de apoyo (quién es quién)
+-- =====================================================================
+create or replace function public.es_admin() returns boolean
+language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from public.perfiles p where p.id = auth.uid() and p.rol = 'admin' and p.activo);
+$$;
+
+-- Puede usar el sistema: cuenta activa y clave inicial ya cambiada.
+create or replace function public.puede_usar() returns boolean
+language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from public.perfiles p where p.id = auth.uid() and p.activo and not p.debe_cambiar_clave);
+$$;
+
+-- =====================================================================
+-- Seguridad por fila: sin políticas de escritura en perfiles, cursos y
+-- alumnos (solo se escriben con las funciones de más abajo).
+-- =====================================================================
+alter table public.ajustes enable row level security;
+alter table public.perfiles enable row level security;
+alter table public.cursos enable row level security;
+alter table public.alumnos enable row level security;
+alter table public.evaluaciones enable row level security;
+
+drop policy if exists ajustes_leer on public.ajustes;
+create policy ajustes_leer on public.ajustes for select to authenticated using (true);
+
+drop policy if exists perfiles_leer on public.perfiles;
+create policy perfiles_leer on public.perfiles for select to authenticated using (id = auth.uid() or public.es_admin());
+
+drop policy if exists cursos_leer on public.cursos;
+create policy cursos_leer on public.cursos for select to authenticated using (public.puede_usar());
+
+drop policy if exists alumnos_leer on public.alumnos;
+create policy alumnos_leer on public.alumnos for select to authenticated using (public.puede_usar());
+
+-- Cada profesor ve y cambia sus evaluaciones; el administrador, todas.
+drop policy if exists ev_leer on public.evaluaciones;
+create policy ev_leer on public.evaluaciones for select to authenticated
+  using (public.puede_usar() and (autor = auth.uid() or public.es_admin()));
+drop policy if exists ev_crear on public.evaluaciones;
+create policy ev_crear on public.evaluaciones for insert to authenticated
+  with check (public.puede_usar() and autor = auth.uid());
+drop policy if exists ev_cambiar on public.evaluaciones;
+create policy ev_cambiar on public.evaluaciones for update to authenticated
+  using (public.puede_usar() and (autor = auth.uid() or public.es_admin()))
+  with check (public.puede_usar() and (autor = auth.uid() or public.es_admin()));
+drop policy if exists ev_borrar on public.evaluaciones;
+create policy ev_borrar on public.evaluaciones for delete to authenticated
+  using (public.puede_usar() and (autor = auth.uid() or public.es_admin()));
+
+-- Nadie anónimo toca las tablas; el ayudante solo usa vista_ayudante().
+revoke all on public.ajustes, public.perfiles, public.cursos, public.alumnos, public.evaluaciones from anon;
+revoke insert, update, delete on public.ajustes, public.perfiles, public.cursos, public.alumnos from authenticated;
+-- Permisos explícitos: el proyecto puede crearse sin «acceso automático a tablas nuevas».
+grant usage on schema public to anon, authenticated;
+grant select on public.ajustes, public.perfiles, public.cursos, public.alumnos to authenticated;
+grant select, insert, update, delete on public.evaluaciones to authenticated;
+
+-- Código del link: 10 caracteres al azar, generado aquí (la página no lo elige).
+create or replace function public.nuevo_codigo() returns text
+language plpgsql volatile security definer set search_path = '' as $$
+declare
+  alf constant text := 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+  b bytea; c text;
+begin
+  loop
+    b := extensions.gen_random_bytes(10); c := '';
+    for i in 0..9 loop c := c || substr(alf, 1 + (get_byte(b, i) % 31), 1); end loop;
+    exit when not exists (select 1 from public.evaluaciones where codigo = c);
+  end loop;
+  return c;
+end; $$;
+
+-- Lo que la página no puede cambiar: autor, semestre, código y fecha de cambio.
+create or replace function public.ev_proteger() returns trigger
+language plpgsql security definer set search_path = '' as $$
+begin
+  if tg_op = 'INSERT' then
+    new.codigo := case when new.estado = 'publicada' then public.nuevo_codigo() end;
+    new.semestre := public.semestre_actual();
+    new.creado := now();
+  else
+    new.autor := old.autor; new.semestre := old.semestre; new.creado := old.creado;
+    new.codigo := coalesce(old.codigo, case when new.estado = 'publicada' then public.nuevo_codigo() end);
+  end if;
+  new.actualizado := now();
+  return new;
+end; $$;
+drop trigger if exists ev_tocar on public.evaluaciones;
+drop trigger if exists ev_proteger on public.evaluaciones;
+create trigger ev_proteger before insert or update on public.evaluaciones for each row execute function public.ev_proteger();
+drop function if exists public.tocar_actualizado();
+
+-- =====================================================================
+-- Cuentas
+-- =====================================================================
+-- Crea la cuenta en el sistema de autenticación de Supabase (uso interno).
+create or replace function public._crear_cuenta(p_usuario text, p_nombre text, p_clave text, p_rol text, p_cambiar boolean)
+returns uuid language plpgsql security definer set search_path = '' as $$
+declare
+  v_id uuid := gen_random_uuid();
+  v_usuario text := lower(trim(p_usuario));
+  v_email text := v_usuario || '@' || (select dominio from public.ajustes where id = 1);
+begin
+  if v_usuario !~ '^[a-z0-9][a-z0-9._-]{1,40}$' then raise exception 'Usuario no válido: %', p_usuario; end if;
+  if exists (select 1 from public.perfiles where usuario = v_usuario) then raise exception 'El usuario % ya existe', v_usuario; end if;
+  if coalesce(length(p_clave), 0) < 4 then raise exception 'La clave es muy corta'; end if;
+  insert into auth.users (instance_id, id, aud, role, email, encrypted_password, email_confirmed_at,
+    raw_app_meta_data, raw_user_meta_data, created_at, updated_at,
+    confirmation_token, email_change, email_change_token_new, recovery_token)
+  values ('00000000-0000-0000-0000-000000000000', v_id, 'authenticated', 'authenticated', v_email,
+    extensions.crypt(p_clave, extensions.gen_salt('bf')), now(),
+    '{"provider":"email","providers":["email"]}'::jsonb, '{}'::jsonb, now(), now(), '', '', '', '');
+  insert into auth.identities (id, user_id, provider_id, identity_data, provider, last_sign_in_at, created_at, updated_at)
+  values (gen_random_uuid(), v_id, v_id::text,
+    jsonb_build_object('sub', v_id::text, 'email', v_email, 'email_verified', true), 'email', now(), now(), now());
+  insert into public.perfiles (id, usuario, nombre, rol, debe_cambiar_clave) values (v_id, v_usuario, trim(p_nombre), p_rol, p_cambiar);
+  return v_id;
+end; $$;
+revoke all on function public._crear_cuenta(text, text, text, text, boolean) from public, anon, authenticated;
+
+-- Primer administrador: solo funciona si todavía no hay ninguno, y solo
+-- desde el SQL Editor de Supabase. Ejemplo (cambia nombre y clave):
+--   select public.primer_admin('admin.mat', 'Nombre Apellido', 'una-clave-larga-y-unica');
+create or replace function public.primer_admin(p_usuario text, p_nombre text, p_clave text)
+returns uuid language plpgsql security definer set search_path = '' as $$
+begin
+  if exists (select 1 from public.perfiles where rol = 'admin') then raise exception 'Ya existe un administrador'; end if;
+  if length(p_clave) < 10 then raise exception 'Usa una clave de al menos 10 caracteres'; end if;
+  return public._crear_cuenta(p_usuario, p_nombre, p_clave, 'admin', false);
+end; $$;
+revoke all on function public.primer_admin(text, text, text) from public, anon, authenticated;
+
+-- Mi perfil (para la página).
+create or replace function public.mi_perfil()
+returns table (usuario text, nombre text, rol text, debe_cambiar_clave boolean, activo boolean, semestre text, minutos_antes int)
+language sql stable security definer set search_path = '' as $$
+  select p.usuario, p.nombre, p.rol, p.debe_cambiar_clave, p.activo, a.semestre, a.minutos_antes
+  from public.perfiles p cross join public.ajustes a where p.id = auth.uid() and a.id = 1;
+$$;
+
+-- Registra el ingreso (lo usa el panel del administrador para ver quién ya entró).
+create or replace function public.registrar_acceso() returns void
+language sql security definer set search_path = '' as $$
+  update public.perfiles set ultimo_acceso = now() where id = auth.uid();
+$$;
+
+-- Cambio de clave del propio usuario (obligatorio en el primer ingreso).
+create or replace function public.cambiar_clave(p_nueva text) returns void
+language plpgsql security definer set search_path = '' as $$
+declare v_usuario text;
+begin
+  select usuario into v_usuario from public.perfiles where id = auth.uid() and activo;
+  if v_usuario is null then raise exception 'Sesión no válida'; end if;
+  if length(coalesce(p_nueva, '')) < 8 then raise exception 'La clave nueva debe tener al menos 8 caracteres'; end if;
+  if lower(p_nueva) = v_usuario then raise exception 'La clave no puede ser igual al usuario'; end if;
+  update auth.users set encrypted_password = extensions.crypt(p_nueva, extensions.gen_salt('bf')), updated_at = now() where id = auth.uid();
+  update public.perfiles set debe_cambiar_clave = false where id = auth.uid();
+end; $$;
+
+-- ---------- administración de cuentas ----------
+create or replace function public.admin_crear_profesor(p_usuario text, p_nombre text, p_clave text)
+returns uuid language plpgsql security definer set search_path = '' as $$
+begin
+  if not public.es_admin() then raise exception 'Solo el administrador puede crear cuentas'; end if;
+  return public._crear_cuenta(p_usuario, p_nombre, p_clave, 'profesor', true);
+end; $$;
+
+create or replace function public.admin_restablecer_clave(p_usuario text, p_clave text) returns void
+language plpgsql security definer set search_path = '' as $$
+declare v_id uuid;
+begin
+  if not public.es_admin() then raise exception 'Solo el administrador puede restablecer claves'; end if;
+  select id into v_id from public.perfiles where usuario = lower(trim(p_usuario));
+  if v_id is null then raise exception 'No existe el usuario %', p_usuario; end if;
+  if v_id = auth.uid() then raise exception 'Para tu propia cuenta usa «Cambiar clave»'; end if;
+  update auth.users set encrypted_password = extensions.crypt(p_clave, extensions.gen_salt('bf')), updated_at = now() where id = v_id;
+  update public.perfiles set debe_cambiar_clave = true where id = v_id;
+end; $$;
+
+create or replace function public.admin_activar(p_usuario text, p_activo boolean) returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+  if not public.es_admin() then raise exception 'Solo el administrador puede hacer esto'; end if;
+  update public.perfiles set activo = p_activo where usuario = lower(trim(p_usuario)) and id <> auth.uid();
+end; $$;
+
+create or replace function public.admin_semestre(p_semestre text) returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+  if not public.es_admin() then raise exception 'Solo el administrador puede hacer esto'; end if;
+  if p_semestre !~ '^\d{4}-[12]$' then raise exception 'Escribe el semestre como 2027-1 o 2027-2'; end if;
+  update public.ajustes set semestre = p_semestre where id = 1;
+end; $$;
+
+-- ---------- listas de curso ----------
+-- p_alumnos: [{ "nombre": "...", "apellidos": ["..",".."], "rol": "..." o null, "paralelo": "200", "clave": "..." }]
+-- La primera carga crea el curso; se permite una sola actualización por
+-- semestre (p_forzar = true para corregir un error, solo el administrador).
+-- Los alumnos que ya no vienen en la lista quedan inactivos (no se borran:
+-- las evaluaciones antiguas siguen mostrando sus nombres).
+create or replace function public.admin_cargar_curso(p_codigo text, p_alumnos jsonb, p_forzar boolean default false)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare
+  v_sem text := (select semestre from public.ajustes where id = 1);
+  v_cod text := upper(trim(p_codigo));
+  v_cargas int;
+  v_nuevos int; v_total int; v_bajas int;
+begin
+  if not public.es_admin() then raise exception 'Solo el administrador puede cargar listas'; end if;
+  if v_cod !~ '^[A-Z]{2,4}[0-9]{2,6}$' then raise exception 'Código de curso no válido: %', p_codigo; end if;
+  if jsonb_typeof(p_alumnos) <> 'array' or jsonb_array_length(p_alumnos) = 0 then raise exception 'La lista está vacía'; end if;
+  select cargas into v_cargas from public.cursos where semestre = v_sem and codigo = v_cod for update;
+  if v_cargas >= 2 and not p_forzar then
+    raise exception 'La lista de % ya se actualizó una vez este semestre', v_cod;
+  end if;
+  insert into public.cursos (semestre, codigo, cargas) values (v_sem, v_cod, 1)
+    on conflict (semestre, codigo) do update set cargas = public.cursos.cargas + 1, actualizado = now();
+
+  drop table if exists pg_temp._nueva;
+  create temp table _nueva on commit drop as
+    select distinct on (x.clave) x.clave, trim(x.nombre) as nombre, coalesce(x.apellidos, '{}') as apellidos,
+           nullif(trim(x.rol), '') as rol, trim(x.paralelo) as paralelo
+    from jsonb_to_recordset(p_alumnos) as x(nombre text, apellidos text[], rol text, paralelo text, clave text)
+    where coalesce(trim(x.nombre), '') <> '' and coalesce(trim(x.paralelo), '') <> '' and coalesce(x.clave, '') <> '';
+
+  select count(*) into v_total from pg_temp._nueva;
+  select count(*) into v_nuevos from pg_temp._nueva n where not exists (
+    select 1 from public.alumnos a where a.semestre = v_sem and a.curso = v_cod and a.clave = n.clave);
+
+  insert into public.alumnos (semestre, curso, paralelo, nombre, apellidos, rol, clave, activo)
+    select v_sem, v_cod, n.paralelo, n.nombre, n.apellidos, n.rol, n.clave, true from pg_temp._nueva n
+  on conflict (semestre, curso, clave) do update
+    set paralelo = excluded.paralelo, nombre = excluded.nombre, apellidos = excluded.apellidos, rol = excluded.rol, activo = true;
+
+  update public.alumnos a set activo = false
+    where a.semestre = v_sem and a.curso = v_cod and a.activo and not exists (select 1 from pg_temp._nueva n where n.clave = a.clave);
+  get diagnostics v_bajas = row_count;
+
+  return jsonb_build_object('curso', v_cod, 'semestre', v_sem, 'total', v_total, 'nuevos', v_nuevos, 'bajas', v_bajas);
+end; $$;
+
+-- Resumen para el administrador: profesores y cursos.
+create or replace function public.admin_resumen() returns jsonb
+language plpgsql stable security definer set search_path = '' as $$
+declare v_sem text := (select semestre from public.ajustes where id = 1);
+begin
+  if not public.es_admin() then raise exception 'Solo el administrador puede ver esto'; end if;
+  return jsonb_build_object(
+    'semestre', v_sem,
+    'profesores', coalesce((select jsonb_agg(jsonb_build_object('usuario', usuario, 'nombre', nombre, 'rol', rol,
+        'pendiente', debe_cambiar_clave, 'activo', activo, 'ultimo', ultimo_acceso) order by nombre) from public.perfiles), '[]'::jsonb),
+    'cursos', coalesce((select jsonb_agg(jsonb_build_object('codigo', c.codigo, 'cargas', c.cargas, 'actualizado', c.actualizado,
+        'alumnos', (select count(*) from public.alumnos a where a.semestre = c.semestre and a.curso = c.codigo and a.activo),
+        'paralelos', (select jsonb_object_agg(paralelo, n) from (select paralelo, count(*) n from public.alumnos a
+                       where a.semestre = c.semestre and a.curso = c.codigo and a.activo group by paralelo) q)) order by c.codigo)
+      from public.cursos c where c.semestre = v_sem), '[]'::jsonb));
+end; $$;
+
+-- =====================================================================
+-- Para el asistente del profesor
+-- =====================================================================
+-- Cursos del semestre con la cantidad de alumnos por paralelo.
+create or replace function public.resumen_cursos()
+returns table (codigo text, paralelo text, n int)
+language sql stable security definer set search_path = '' as $$
+  select a.curso, a.paralelo, count(*)::int from public.alumnos a
+  where public.puede_usar() and a.activo and a.semestre = (select semestre from public.ajustes where id = 1)
+  group by a.curso, a.paralelo order by a.curso, a.paralelo;
+$$;
+
+-- Repartos de evaluaciones publicadas (de cualquier profesor) que comparten
+-- algún curso: sirven para no repetir vecinos. Entrega solo qué alumno
+-- quedó en qué puesto; nada de marcas ni del autor.
+drop function if exists public.historial_repartos(text[], uuid);
+create function public.historial_repartos(p_cursos text[], p_excluir uuid)
+returns jsonb language sql stable security definer set search_path = '' as $$
+  select coalesce(jsonb_agg(e.datos -> 'resultado'), '[]'::jsonb) from public.evaluaciones e
+  where public.puede_usar() and e.estado = 'publicada' and jsonb_typeof(e.datos -> 'resultado') = 'object'
+    and e.semestre = (select semestre from public.ajustes where id = 1)
+    and (p_excluir is null or e.id <> p_excluir)
+    and exists (select 1 from jsonb_object_keys(e.datos -> 'cursos') as c(k) where k = any (p_cursos)
+                and jsonb_array_length(e.datos -> 'cursos' -> k) > 0);
+$$;
+
+-- =====================================================================
+-- Link del ayudante (público, por código)
+-- =====================================================================
+create or replace function public.vista_ayudante(p_codigo text) returns jsonb
+language plpgsql stable security definer set search_path = '' as $$
+declare
+  v_cod text := upper(regexp_replace(coalesce(p_codigo, ''), '[^A-Za-z0-9]', '', 'g'));
+  e public.evaluaciones;
+  a public.ajustes;
+  v_ahora timestamptz := now();
+  v_abre timestamptz;
+  v_vence timestamptz;
+  v_por jsonb;
+begin
+  if length(v_cod) < 6 then return null; end if;
+  select * into a from public.ajustes where id = 1;
+  select * into e from public.evaluaciones where codigo = v_cod and estado = 'publicada' and jsonb_typeof(datos -> 'resultado') = 'object';
+  if not found or e.fecha is null then return null; end if;
+
+  v_vence := ((e.fecha + 2)::timestamp) at time zone a.zona;              -- fin del día siguiente
+  if e.fecha is not null and v_ahora >= v_vence then
+    return jsonb_build_object('expirada', true, 'nombre', e.nombre, 'fecha', e.fecha);
+  end if;
+  v_abre := ((e.fecha + coalesce(e.hora_inicio, '00:00'::time))::timestamp at time zone a.zona) - make_interval(mins => a.minutos_antes);
+  if e.fecha is not null and v_ahora < v_abre then
+    return jsonb_build_object('antes', true, 'abre', v_abre, 'ahora', v_ahora, 'nombre', e.nombre,
+      'fecha', e.fecha, 'horaInicio', to_char(e.hora_inicio, 'HH24:MI'));
+  end if;
+
+  -- Fichas de los alumnos que aparecen en la evaluación (solo nombre, curso y paralelo).
+  select coalesce(jsonb_object_agg(al.id::text, jsonb_build_object('nombre', al.nombre, 'apellidos', to_jsonb(al.apellidos),
+           'curso', al.curso, 'paralelo', al.paralelo)), '{}'::jsonb)
+    into v_por
+  from public.alumnos al
+  where al.activo and al.id::text in (
+    select kv.value from jsonb_array_elements(e.datos -> 'resultado' -> 'salas') as t(s), jsonb_each_text(t.s -> 'asignacion') as kv(key, value)
+    union select jsonb_array_elements_text(coalesce(e.datos -> 'excluidos', '[]'::jsonb)));
+
+  return jsonb_build_object(
+    'codigo', e.codigo, 'nombre', e.nombre, 'fecha', e.fecha,
+    'horaInicio', to_char(e.hora_inicio, 'HH24:MI'), 'horaTermino', to_char(e.hora_termino, 'HH24:MI'),
+    'actualizado', e.actualizado, 'ahora', v_ahora,
+    'salas', (select coalesce(jsonb_agg(jsonb_build_object(
+        'codigo', s ->> 'codigo',
+        'opciones', (select o.o -> 'opciones' from jsonb_array_elements(coalesce(e.datos -> 'salas', '[]'::jsonb)) as o(o) where o.o ->> 'codigo' = s ->> 'codigo' limit 1),
+        'puestos', (select coalesce(jsonb_object_agg(p.key, v_por -> p.value), '{}'::jsonb)
+                    from jsonb_each_text(s -> 'asignacion') p where v_por ? p.value))
+        order by i), '[]'::jsonb)
+      from jsonb_array_elements(e.datos -> 'resultado' -> 'salas') with ordinality as t(s, i)),
+    'aparte', (select coalesce(jsonb_agg(v_por -> x), '[]'::jsonb)
+      from jsonb_array_elements_text(coalesce(e.datos -> 'excluidos', '[]'::jsonb)) as y(x) where v_por ? x));
+end; $$;
+
+-- =====================================================================
+-- Permisos de las funciones (Supabase deja ejecutar todo por defecto)
+-- =====================================================================
+revoke all on function public.semestre_actual() from public, anon;
+grant execute on function public.semestre_actual() to authenticated;
+revoke all on function public.es_admin(), public.puede_usar(), public.mi_perfil(), public.registrar_acceso(),
+  public.cambiar_clave(text), public.admin_crear_profesor(text, text, text), public.admin_restablecer_clave(text, text),
+  public.admin_activar(text, boolean), public.admin_semestre(text), public.admin_cargar_curso(text, jsonb, boolean),
+  public.admin_resumen(), public.resumen_cursos(), public.historial_repartos(text[], uuid), public.nuevo_codigo(), public.ev_proteger()
+  from public, anon;
+grant execute on function public.es_admin(), public.puede_usar(), public.mi_perfil(), public.registrar_acceso(),
+  public.cambiar_clave(text), public.admin_crear_profesor(text, text, text), public.admin_restablecer_clave(text, text),
+  public.admin_activar(text, boolean), public.admin_semestre(text), public.admin_cargar_curso(text, jsonb, boolean),
+  public.admin_resumen(), public.resumen_cursos(), public.historial_repartos(text[], uuid)
+  to authenticated;
+revoke all on function public.vista_ayudante(text) from public;
+grant execute on function public.vista_ayudante(text) to anon, authenticated;
