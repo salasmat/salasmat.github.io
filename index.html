@@ -3,9 +3,16 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="refresh" content="0; url=profesor.html">
 <title>Distribución de salas</title>
 <link rel="icon" type="image/png" href="img/icono.png">
+<script>
+  // Link corto del ayudante: …/#CODIGO abre la vista de la evaluación.
+  // Sin código, la portada es la entrada de los profesores.
+  (function () {
+    var c = decodeURIComponent(location.hash.slice(1)).replace(/[^A-Za-z0-9-]/g, '');
+    location.replace(c ? 'ayudante.html#' + c : 'profesor.html');
+  })();
+</script>
 </head>
 <body>
 <p><a href="profesor.html">Distribución de salas · Profesores</a></p>

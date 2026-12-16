@@ -8,8 +8,9 @@
 <title>Distribución de salas · Ayudantes</title>
 <link rel="icon" type="image/png" href="img/icono.png">
 <script>(function(){var t=null;try{t=localStorage.getItem('salas-usm-tema')}catch(e){}if(t!=='claro'&&t!=='oscuro'){t=(window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches)?'oscuro':'claro'}document.documentElement.setAttribute('data-tema',t)})();</script>
-<link rel="stylesheet" href="css/salas.css?v=8">
-<link rel="stylesheet" href="css/ayudante.css?v=12">
+<link rel="stylesheet" href="css/salas.css?v=9">
+<link rel="stylesheet" href="css/ayudante.css?v=14">
+<link rel="stylesheet" href="css/acta.css?v=2">
 </head>
 <body>
 
@@ -27,7 +28,7 @@
     <form id="formCodigo" class="codigo-form" autocomplete="off">
       <label for="codigoIn" class="rotulo">Código</label>
       <div class="codigo-fila">
-        <input id="codigoIn" maxlength="12" spellcheck="false" placeholder="ABCD1234" autocapitalize="characters">
+        <input id="codigoIn" maxlength="14" spellcheck="false" placeholder="ABCDE-12345" autocapitalize="characters">
         <button class="btn prim" type="submit">Abrir</button>
       </div>
     </form>
@@ -43,6 +44,7 @@
       <div class="ay-titulo marca-txt">
         <h1 id="tNombre"></h1>
         <p class="sub" id="tSub"></p>
+        <p class="ley-proy" id="leyendaProy" aria-hidden="true"></p>
       </div>
     </div>
     <div class="ay-hora" role="group" aria-label="Hora">
@@ -108,13 +110,13 @@
 
 <script src="js/salas-datos.js?v=3"></script>
 <script src="js/salas-motor.js?v=6"></script>
-<script src="js/salas-vista.js?v=8"></script>
+<script src="js/salas-vista.js?v=10"></script>
 <script src="js/sorteo.js?v=6"></script>
 <script src="js/datos-ficticios.js?v=2"></script>
 <script src="js/datos.js?v=4"></script>
 <script src="js/config.js?v=2"></script>
 <script src="js/nube.js?v=2"></script>
 <script src="js/datos-nube.js?v=1"></script>
-<script src="js/ayudante.js?v=8"></script>
+<script src="js/ayudante.js?v=11"></script>
 </body>
 </html>
