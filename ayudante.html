@@ -6,15 +6,17 @@
 <meta name="robots" content="noindex, nofollow">
 <meta name="referrer" content="no-referrer">
 <title>Distribución de salas · Ayudantes</title>
+<link rel="icon" type="image/png" href="img/icono.png">
 <script>(function(){var t=null;try{t=localStorage.getItem('salas-usm-tema')}catch(e){}if(t!=='claro'&&t!=='oscuro'){t=(window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches)?'oscuro':'claro'}document.documentElement.setAttribute('data-tema',t)})();</script>
-<link rel="stylesheet" href="css/salas.css?v=7">
-<link rel="stylesheet" href="css/ayudante.css?v=11">
+<link rel="stylesheet" href="css/salas.css?v=8">
+<link rel="stylesheet" href="css/ayudante.css?v=12">
 </head>
 <body>
 
 <!-- Portada: sin código, código que no sirve, expirado, retirado o todavía no abre -->
 <main class="portada" id="portada" hidden>
   <div class="portada-caja">
+    <img class="escudo portada-escudo" src="img/escudo-usm.png" width="131" height="96" alt="Escudo de la Universidad Técnica Federico Santa María">
     <h1 id="portadaTitulo">Distribución de salas</h1>
     <p id="portadaMsg" class="portada-msg">Escribe el código que te envió el profesor.</p>
     <div class="espera" id="espera" hidden>
@@ -29,16 +31,19 @@
         <button class="btn prim" type="submit">Abrir</button>
       </div>
     </form>
-    <p class="portada-depto">Departamento de Matemática · Campus Vitacura</p>
+    <p class="portada-depto"><span class="inst">Universidad Técnica Federico Santa María</span>Departamento de Matemática · Campus Vitacura</p>
   </div>
 </main>
 
 <!-- Vista de la evaluación -->
 <div class="vista" id="vista" hidden>
   <header class="barra-ay">
-    <div class="ay-titulo">
-      <h1 id="tNombre"></h1>
-      <p class="sub" id="tSub"></p>
+    <div class="marca ay-marca">
+      <img class="escudo" src="img/escudo-usm.png" width="131" height="96" alt="Escudo de la Universidad Técnica Federico Santa María">
+      <div class="ay-titulo marca-txt">
+        <h1 id="tNombre"></h1>
+        <p class="sub" id="tSub"></p>
+      </div>
     </div>
     <div class="ay-hora" role="group" aria-label="Hora">
       <div class="dato"><span class="rotulo">Hora</span><b id="ahora">--:--</b></div>
