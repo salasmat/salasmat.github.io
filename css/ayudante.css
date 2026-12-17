@@ -205,7 +205,8 @@ body.proyectando .cab.lect, body.proyectando .nfila.lect { font-size: max(11px, 
 .impresion { position: absolute; left: -10000px; top: 0; width: 1000px; visibility: hidden; }
 @media print {
   @page { size: A4 landscape; margin: 10mm; }
-  :root,     color-scheme: light;
+  :root {
+    color-scheme: light;
     --papel: #ffffff; --superficie: #ffffff; --superficie-2: #ffffff; --tinta: #111; --suave: #555; --tenue: #777; --linea: #bbb; --linea-fuerte: #999;
     --pizarra: #333; --pizarra-tinta: #fff; --mueble: #eee; --mueble-borde: #bbb; --silla: #fff; --foco: #333;
   }
