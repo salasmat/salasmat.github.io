@@ -181,4 +181,18 @@ h1, h2 { font-weight: 600; }
 body.proyectando .ay-titulo h1 { flex: none; max-width: 60%; }
 
 /* Sitka trae cifras de texto: en códigos, horas y títulos van alineadas */
-h1, h2, .curso .cab b, .barra, .pestanas-ay button, .pasos .num, .ay-titulo .sub { font-variant-numeric: lining-nums tabular-nums; }
+h1, h2, .curso .cab b, .curso .cab span, .barra b, .barra, .pestanas-ay button, .pasos .num, .ay-titulo .sub { font-variant-numeric: lining-nums tabular-nums; }
+
+/* en el membrete el tema va solo con el ícono (el botón conserva su nombre accesible)
+   y la cuenta cabe en una línea aunque el administrador tenga un enlace más */
+.membrete .acciones, .membrete .menu-cuenta { flex-wrap: nowrap; }
+.membrete .acciones { gap: 2px; }
+.membrete #btnTema { font-size: 0; gap: 0; padding-inline: 9px; }
+.membrete #btnTema svg { width: 17px; height: 17px; }
+.membrete .usuario { margin-right: 4px; white-space: nowrap; }
+@media (min-width: 821px) and (max-width: 1180px) { .membrete .usuario { display: none; } }
+/* tablas de la administración: en pantallas angostas se desplazan dentro de su hoja */
+#tablaCursos, #tablaProfes, .rev-prof { overflow-x: auto; }
+@media (max-width: 760px) { #tablaCursos .adm-tabla { min-width: 520px; } }
+.membrete .acciones > *, .membrete .menu-cuenta > * { white-space: nowrap; }
+@media (max-width: 820px) { .membrete .acciones, .membrete .menu-cuenta { flex-wrap: wrap; justify-content: center; } }
