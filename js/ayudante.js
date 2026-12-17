@@ -390,11 +390,6 @@
   window.addEventListener('online', revisar);
 
   // ---------- generales ----------
-  $('#btnTema').addEventListener('click', () => {
-    const t = document.documentElement.getAttribute('data-tema') === 'oscuro' ? 'claro' : 'oscuro';
-    document.documentElement.setAttribute('data-tema', t);
-    try { localStorage.setItem('salas-usm-tema', t); } catch (e) { /* sin almacenamiento */ }
-  });
   let tRes = null;
   window.addEventListener('resize', () => { clearTimeout(tRes); tRes = setTimeout(pintarPlano, 120); });
   window.addEventListener('hashchange', iniciar);

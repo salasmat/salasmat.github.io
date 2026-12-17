@@ -282,11 +282,6 @@
   });
 
   // ---------- general ----------
-  $('#btnTema').addEventListener('click', () => {
-    const t = document.documentElement.getAttribute('data-tema') === 'oscuro' ? 'claro' : 'oscuro';
-    document.documentElement.setAttribute('data-tema', t);
-    try { localStorage.setItem('salas-usm-tema', t); } catch (e) { /* sin almacenamiento */ }
-  });
   window.addEventListener('unhandledrejection', e => { if (e.reason && e.reason.message && e.reason.estado !== 401) toast(e.reason.message); });
 
   (async () => {

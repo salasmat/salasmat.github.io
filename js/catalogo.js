@@ -119,11 +119,6 @@
   $('#modo').addEventListener('change', e => { simDe(ACTUAL).modo = e.target.value; pintarSala(); });
   $('#btnLimpiar').addEventListener('click', () => { const op = opcionesDe(ACTUAL); op.filas.clear(); op.columnas.clear(); op.asientos.clear(); pintarSala(); });
 
-  $('#btnTema').addEventListener('click', () => {
-    const t = document.documentElement.getAttribute('data-tema') === 'oscuro' ? 'claro' : 'oscuro';
-    document.documentElement.setAttribute('data-tema', t);
-    try { localStorage.setItem('salas-usm-tema', t); } catch (e) { /* sin almacenamiento */ }
-  });
 
   let tRes = null;
   window.addEventListener('resize', () => { clearTimeout(tRes); tRes = setTimeout(() => { if (!$('#vistaSala').hidden) pintarSala(); }, 120); });
