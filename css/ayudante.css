@@ -2,7 +2,6 @@
    Mismo mundo que el asistente: hoja de certamen (papel, filetes, tinta azul).
    Pensado para leerse proyectado: números en Bahnschrift, tabulares, mucho contraste. */
 :root { --fc: #1b2130; --fc2: #151a26; --fc-tinta: #f1f2f5; --fc-filete: rgba(0, 0, 0, .55); }
-:root[data-tema="oscuro"] { --fc: #222836; --fc2: #1a1f2b; --fc-tinta: #e7e9ee; --fc-filete: rgba(0, 0, 0, .7); }
 
 body { background: var(--papel); }
 .sub { color: var(--suave); }
@@ -14,7 +13,6 @@ body { background: var(--papel); }
 .portada-depto { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--linea); font-size: 12px; color: var(--tenue); }
 .portada-depto .inst { display: block; font-size: 12px; }
 .portada-escudo { height: 64px; width: auto; align-self: flex-start; margin-bottom: 14px; }
-:root[data-tema="oscuro"] .portada-escudo { height: 56px; }
 .portada-caja h1 { font-family: var(--f-titulo); font-size: 26px; font-weight: 700; line-height: 1.2; margin: 0 0 2px; text-wrap: balance; }
 .portada-msg { color: var(--suave); margin: 2px 0 10px; text-wrap: pretty; }
 .codigo-form { display: flex; flex-direction: column; gap: 6px; padding-top: 14px; border-top: 1px solid var(--linea); }
@@ -35,7 +33,6 @@ body { background: var(--papel); }
 .barra-ay { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 12px 28px; align-items: end;
   max-width: 1560px; margin: 0 auto; padding: 18px 24px 14px; border-bottom: 1px solid var(--linea); }
 .ay-marca .escudo { height: 46px; }
-:root[data-tema="oscuro"] .ay-marca .escudo { height: 38px; }
 .ay-titulo h1 { font-family: var(--f-titulo); font-size: 24px; font-weight: 700; line-height: 1.15; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ay-titulo .sub { margin-top: 3px; font-size: 13.5px; font-family: var(--f-num); letter-spacing: .02em; font-variant-numeric: tabular-nums; }
 
@@ -172,13 +169,12 @@ body { background: var(--papel); }
 /* ---------- proyección ----------
    Se proyecta en la sala: la distribución ocupa toda la pantalla. Arriba queda
    una sola franja delgada con el nombre, la hora y el término. */
-body.proyectando .lado, body.proyectando .firma, body.proyectando .estado-ay, body.proyectando #btnImprimir, body.proyectando #btnTema,
+body.proyectando .lado, body.proyectando .firma, body.proyectando .estado-ay, body.proyectando #btnImprimir,
 body.proyectando .ay-titulo .sub, body.proyectando #terminoReset, body.proyectando .ay-hora .rotulo { display: none; }
 body.proyectando .barra-ay { max-width: none; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 8px 20px; padding: 6px 14px; }
 body.proyectando .ay-titulo h1 { font-size: 22px; }
 body.proyectando .ay-marca { gap: 12px; }
 body.proyectando .ay-marca .escudo { height: 30px; }
-:root[data-tema="oscuro"] body.proyectando .ay-marca .escudo { height: 24px; padding: 2px 3px; }
 body.proyectando .ay-marca .marca-txt { padding-left: 12px; }
 body.proyectando .ay-hora { align-items: center; }
 body.proyectando .ay-hora .dato { flex-direction: row; align-items: baseline; gap: 8px; padding: 0 14px; }
@@ -209,8 +205,7 @@ body.proyectando .cab.lect, body.proyectando .nfila.lect { font-size: max(11px, 
 .impresion { position: absolute; left: -10000px; top: 0; width: 1000px; visibility: hidden; }
 @media print {
   @page { size: A4 landscape; margin: 10mm; }
-  :root, :root[data-tema="oscuro"] {
-    color-scheme: light;
+  :root,     color-scheme: light;
     --papel: #ffffff; --superficie: #ffffff; --superficie-2: #ffffff; --tinta: #111; --suave: #555; --tenue: #777; --linea: #bbb; --linea-fuerte: #999;
     --pizarra: #333; --pizarra-tinta: #fff; --mueble: #eee; --mueble-borde: #bbb; --silla: #fff; --foco: #333;
   }
@@ -232,12 +227,10 @@ body.proyectando .cab.lect, body.proyectando .nfila.lect { font-size: max(11px, 
 /* pantallas táctiles */
 @media (pointer: coarse) { .acciones .btn, .pestanas-ay button, .res { min-height: 44px; } .lista-ay td { padding-top: 11px; padding-bottom: 11px; } }
 @media (max-width: 480px) { .portada-caja { padding: 24px 20px 20px; } }
-/* encabezado en pantallas angostas: lo que falta en su propia línea, tema en la esquina */
+/* encabezado en pantallas angostas: lo que falta en su propia línea */
 @media (max-width: 700px) {
   .barra-ay { position: relative; padding-top: 16px; }
-  .ay-titulo { padding-right: 48px; }
   .ay-titulo h1 { white-space: normal; font-size: 22px; }
   .ay-hora .resto { flex-basis: 100%; border-left: 0; padding: 4px 0 0; min-height: 0; }
   .acciones .btn { flex: 1 1 0; padding-inline: 8px; }
-  .acciones #btnTema { position: absolute; top: 12px; right: 16px; flex: none; }
 }
