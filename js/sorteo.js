@@ -12,6 +12,8 @@
      historial  vecinos que ya se sentaron juntos en un sorteo anterior
      adelante   alumnos marcados «ubicar adelante»: cerca de la pizarra y
                 separados entre sí
+     movilidad  alumnos con movilidad reducida: lo más cerca posible de la
+                puerta (si la sala no la tiene indicada, primera fila, en la orilla)
 
    «Vecino» = el puesto ocupado más cercano en la misma fila, sin pasillo
    de por medio (peso 1; 1,5 si la silla es contigua), el de adelante o
@@ -148,6 +150,15 @@
     return { porSala, sinPuesto: alumnos.filter(a => !sentados.has(a.id)) };
   }
 
+  // Distancia (en anchos de silla) de un puesto a la puerta de la sala.
+  // Sin puerta indicada: primera fila y en la orilla, donde no hay que pasar entre bancos.
+  S.distPuerta = function (g, pid, puerta) {
+    const p = g.pos[pid];
+    if (!puerta) return p.y + Math.min(p.x, g.ancho - 1 - p.x);
+    const x = /izq$/.test(puerta) ? 0 : g.ancho - 1, y = /^ad/.test(puerta) ? 0 : g.alto - 1;
+    return Math.abs(p.x - x) + Math.abs(p.y - y);
+  };
+
   // ---------- sentar a los alumnos de una sala ----------
   function costoPar(A, B, R, hist) {
     let c = 0;
@@ -165,6 +176,23 @@
     const m = sala.m;
     const puestos = S.llenar(m, sala.ev, alumnos.length, sala.llenado || 'adelante');
     const n = puestos.length;
+    // Con alumnos de movilidad reducida, los puestos más cercanos a la puerta entran siempre en juego
+    // (reemplazan a los últimos del orden de llenado).
+    const nMov = alumnos.filter(a => a.movilidad).length;
+    const geo = nMov && n ? S.geometria(m) : null;
+    if (geo) {
+      const d = id => S.distPuerta(geo, id, sala.puerta);
+      const cerca = m.asientos.filter(a => sala.ev.porId[a.id].disponible).map(a => a.id).sort((x, y) => d(x) - d(y)).slice(0, Math.min(nMov, n));
+      const usados = new Set(puestos), fijos = new Set(cerca);
+      let k = n - 1;
+      cerca.forEach(id => {
+        if (usados.has(id)) return;
+        while (k >= 0 && fijos.has(puestos[k])) k--;
+        if (k < 0) return;
+        usados.delete(puestos[k]); puestos[k] = id; usados.add(id); k--;
+      });
+    }
+    const distP = geo ? puestos.map(id => S.distPuerta(geo, id, sala.puerta)) : null;
     if (!n) return { asignacion: {}, costo: 0, metricas: metricasVacias() };
     const { aristas, rango } = S.vecinos(m, puestos);
     const idx = new Map(puestos.map((id, i) => [id, i]));
@@ -173,7 +201,7 @@
     const filaR = puestos.map(id => rango.get(m.porId[id].fila));
     const al = barajar(alumnos.slice(0, n), r);   // al[i] = alumno en el puesto i
 
-    const propio = (i) => (R.adelante && al[i].adelante ? R.adelante * 3 * filaR[i] : 0);
+    const propio = (i) => (R.adelante && al[i].adelante ? R.adelante * 3 * filaR[i] : 0) + (distP && R.movilidad && al[i].movilidad ? R.movilidad * distP[i] : 0);
     const local = (i) => { let c = propio(i); ady[i].forEach(([j, w]) => { c += w * costoPar(al[i], al[j], R, hist); }); return c; };
     let total = 0;
     for (let i = 0; i < n; i++) total += propio(i);
@@ -245,7 +273,7 @@
     return resultado;
   };
 
-  S.REGLAS_BASE ={ paralelo: 3, curso: 2, apellido: 4, historial: 6, adelante: 5 };
+  S.REGLAS_BASE = { paralelo: 3, curso: 2, apellido: 4, historial: 6, adelante: 5, movilidad: 8 };
 
   /* cfg = {
        alumnos: [{ id, nombre, curso, paralelo, apellidos?, adelante?, excluir? }],
@@ -264,7 +292,7 @@
     const salas = cfg.salas.map(s => {
       const m = S.modelo(s.codigo);
       const ev = S.evaluar(m, s.opciones || S.opcionesBase());
-      return Object.assign({}, s, { m, ev, cap: ev.disponibles, extra: 0 });
+      return Object.assign({}, s, { m, ev, cap: ev.disponibles, extra: 0, puerta: s.puerta != null ? s.puerta : ((s.opciones && s.opciones.puerta) || '') });
     });
     asignarExtras(salas, alumnos.length);
     const { porSala, sinPuesto } = repartir(salas, alumnos, cfg, r);
@@ -273,6 +301,60 @@
       return { codigo: s.codigo, capacidad: s.cap, extra: s.extra, asignacion: x.asignacion, costo: x.costo, metricas: x.metricas };
     });
     return { semilla: String(cfg.semilla), salas: res, extra: salas.reduce((t, s) => t + s.extra, 0), sinPuesto: sinPuesto.map(a => a.id), excluidos: cfg.alumnos.filter(a => a.excluir).map(a => a.id) };
+  };
+
+  /* Ubicar solo a los nuevos: deja a todos donde están y sienta a los alumnos que
+     llegaron a la lista (y a los que habían quedado sin puesto) en los puestos libres
+     que menos rompen las reglas de mezcla. Si no quedan puestos libres, usa sillas
+     extra desde la primera fila. Cambia cfg.resultado y devuelve { ubicados, sinPuesto }.
+     cfg = { resultado, nuevos: [alumno], porId: { id: alumno }, salas: [{ codigo, opciones }],
+             reglas, historial, semilla } */
+  S.ubicarNuevos = function (cfg) {
+    const r = S.rng(cfg.semilla || Date.now());
+    const R = Object.assign({}, S.REGLAS_BASE, cfg.reglas || {});
+    const hist = new Set((cfg.historial || []).map(([a, b]) => clavePar(a, b)));
+    const prep = a => Object.assign({}, a, { _ap: S.apellidosDe(a) });
+    const porId = {};
+    Object.keys(cfg.porId).forEach(id => { porId[id] = prep(cfg.porId[id]); });
+    const salas = cfg.salas.map(s => {
+      const res = cfg.resultado.salas.find(x => x.codigo === s.codigo);
+      if (!res) return null;
+      const m = S.modelo(s.codigo), ev = S.evaluar(m, s.opciones || S.opcionesBase());
+      return { m, ev, res, g: S.geometria(m), puerta: (s.opciones && s.opciones.puerta) || '' };
+    }).filter(Boolean);
+    // Primero los de movilidad reducida, después los que van adelante, después el resto (al azar).
+    const prioridad = a => (a.movilidad ? 2 : a.adelante ? 1 : 0);
+    const nuevos = barajar(cfg.nuevos.map(prep), r).sort((x, y) => prioridad(y) - prioridad(x));
+    const sinPuesto = [], ubicados = [];
+    const costo = (al, s, pid) => {
+      const ids = Object.keys(s.res.asignacion).concat(pid);
+      let c = 0;
+      S.vecinos(s.m, ids).aristas.forEach(([x, y, w]) => {
+        if (x !== pid && y !== pid) return;
+        const B = porId[s.res.asignacion[x === pid ? y : x]];
+        if (B) c += w * costoPar(al, B, R, hist);
+      });
+      const fila = s.m.porId[pid].fila - 1;
+      if (R.adelante && al.adelante) c += R.adelante * 3 * fila;
+      if (R.movilidad && al.movilidad) c += R.movilidad * S.distPuerta(s.g, pid, s.puerta);
+      // Desempate: la sala menos llena y, dentro de ella, más cerca de la pizarra.
+      return c + 0.5 * Object.keys(s.res.asignacion).length / Math.max(1, s.ev.disponibles) + 0.01 * fila + r() * 0.001;
+    };
+    nuevos.forEach(al => {
+      let mejor = null;
+      const probar = extra => salas.forEach(s => {
+        const ocup = s.res.asignacion;
+        const libres = extra
+          ? S.extras(s.m, s.ev).flatMap(f => f.puestos.map(p => p.id)).filter(id => !ocup[id]).slice(0, 12)
+          : s.m.asientos.filter(p => s.ev.porId[p.id].disponible && !ocup[p.id]).map(p => p.id);
+        libres.forEach(pid => { const c = costo(al, s, pid); if (!mejor || c < mejor.c) mejor = { c, s, pid }; });
+      });
+      probar(false);
+      if (!mejor) probar(true);
+      if (mejor) { mejor.s.res.asignacion[mejor.pid] = al.id; ubicados.push(al.id); }
+      else sinPuesto.push(al.id);
+    });
+    return { ubicados, sinPuesto };
   };
 
   // Si los alumnos no caben en los puestos separados, reparte las sillas extra

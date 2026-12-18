@@ -130,6 +130,21 @@
       cargarCurso: (codigo, alumnos) => N.rpc('admin_cargar_curso', { p_codigo: codigo, p_alumnos: alumnos })
     },
 
+    // Asistencia de una evaluación (para el profesor): { presentes: [id], salas: { codigo: { marcados, contados, hora } } }.
+    async asistencia(id) {
+      if (!id) return { presentes: [], salas: {} };
+      return (await N.rpc('asistencia_evaluacion', { p_ev: id })) || { presentes: [], salas: {} };
+    },
+
+    // Teléfono del ayudante: marca o desmarca a un alumno por su puesto; responde los puestos presentes de la sala.
+    marcarAsistencia(codigo, sala, pid, presente) {
+      return N.rpc('ayudante_marcar', { p_codigo: codigo, p_sala: sala, p_pid: pid, p_presente: !!presente }, true);
+    },
+    // Teléfono del ayudante: cuántos certámenes contó al terminar.
+    confirmarConteo(codigo, sala, contados) {
+      return N.rpc('ayudante_confirmar', { p_codigo: codigo, p_sala: sala, p_contados: contados | 0 }, true);
+    },
+
     // Link del ayudante: no usa sesión; el servidor aplica el horario.
     async publicoPorCodigo(codigo) {
       codigo = String(codigo || '').toUpperCase().replace(/[^A-Z0-9]/g, '');

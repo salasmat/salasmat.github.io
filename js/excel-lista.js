@@ -81,7 +81,7 @@
       const a = porId[id]; if (!a) return;
       const k = a.curso + '|' + a.paralelo;
       if (!grupos.has(k)) grupos.set(k, { curso: a.curso, paralelo: a.paralelo, alumnos: [] });
-      grupos.get(k).alumnos.push({ nombre: conApellido(a), sala: sala[id] });
+      grupos.get(k).alumnos.push({ id, nombre: conApellido(a), sala: sala[id] });
     });
     const lista = [...grupos.values()].sort((x, y) => x.curso.localeCompare(y.curso, 'es') || x.paralelo.localeCompare(y.paralelo, 'es', { numeric: true }));
     lista.forEach(g => g.alumnos.sort((x, y) => x.nombre.localeCompare(y.nombre, 'es')));
@@ -106,15 +106,16 @@
     return n;
   }
 
-  S.excelListas = function (ev, porId) {
+  // presentes (opcional): Map id -> «Presente» | «Ausente» (asistencia de los ayudantes); agrega la columna «Asistencia».
+  S.excelListas = function (ev, porId, presentes) {
     const hojas = [], usados = new Set();
     const cuando = `${fechaTxt(ev.fecha)} · ${ev.horaInicio}–${ev.horaTermino}`;
     const L = S.listaPorParalelo(ev, porId);
     L.grupos.forEach(g => {
       const nombre = (L.unCurso ? '' : g.curso + ' ') + 'Paralelo ' + g.paralelo;
-      const filas = [[[ev.nombre, 1]], [[`${g.curso} · Paralelo ${g.paralelo} · ${cuando} · ${n(g.alumnos.length)}`, 3]], null, [['N°', 2], ['Alumno', 2], ['Sala', 2]]];
-      g.alumnos.forEach((x, i) => filas.push([i + 1, x.nombre, x.sala]));
-      hojas.push([nombreHoja((L.unCurso ? '' : g.curso + ' ') + 'P' + g.paralelo, usados), hoja(filas, [6, 46, 16])]);
+      const filas = [[[ev.nombre, 1]], [[`${g.curso} · Paralelo ${g.paralelo} · ${cuando} · ${n(g.alumnos.length)}`, 3]], null, [['N°', 2], ['Alumno', 2], ['Sala', 2]].concat(presentes ? [['Asistencia', 2]] : [])];
+      g.alumnos.forEach((x, i) => filas.push([i + 1, x.nombre, x.sala].concat(presentes ? [x.sala.startsWith('Sala ') ? (presentes.has(x.id) ? 'Presente' : 'Ausente') : ''] : [])));
+      hojas.push([nombreHoja((L.unCurso ? '' : g.curso + ' ') + 'P' + g.paralelo, usados), hoja(filas, presentes ? [6, 46, 16, 13] : [6, 46, 16])]);
     });
     if (L.salas.length) {
       const filas = [[[ev.nombre, 1]], [['Resumen por sala · ' + cuando, 3]], null, [['Sala', 2], ['Curso y paralelo', 2], ['Alumnos', 2]]];

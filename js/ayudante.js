@@ -12,7 +12,7 @@
   const $ = s => document.querySelector(s);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const pad2 = n => String(n).padStart(2, '0');
-  const REVISAR_CADA = 20000;   // ms entre revisiones de cambios
+  const REVISAR_CADA = 20000;   // ms entre revisiones de cambios (en el teléfono, cada 8 s: asistencia de los otros ayudantes)
   const ULTIMOS = 600;          // segundos finales en que se muestra la cuenta regresiva
 
   let CODIGO = '', V = null, SALA = null, MARCA = null, RELOJ = false, PROY = false;
@@ -41,7 +41,8 @@
 
   // ---------- portada (sin código, código malo, expirado o retirado) ----------
   function portada(msg, conFormulario) {
-    V = null; MARCA = null;
+    V = null; MARCA = null; TOMANDO = false; document.body.classList.remove('tomando'); ASIS.clear(); PEND.clear();
+    if ($('#asist')) $('#asist').hidden = true;
     clearInterval(tReloj); clearInterval(tEspera); clearInterval(tRevisar);
     $('#vista').hidden = true; $('#portada').hidden = false;
     $('#portadaMsg').textContent = msg;
@@ -112,11 +113,12 @@
     reloj();
     clearInterval(tReloj); tReloj = setInterval(reloj, 500);
     REVISADO = new Date(); SIN_RED = false; pintarEstado();
-    clearInterval(tRevisar); tRevisar = setInterval(revisar, REVISAR_CADA);
+    clearInterval(tRevisar); tRevisar = setInterval(revisar, TELEFONO ? 8000 : REVISAR_CADA);
   }
 
   function cargar(v) {
     V = v;
+    if (TELEFONO) { prepararTelefono(); tomarAsistencia(v); }
     V.salas.forEach(s => { s.m = S.modelo(s.codigo); s.ev = S.evaluar(s.m, S.opcionesBase()); });
     const grupos = [...new Set([...V.salas.flatMap(s => Object.values(s.puestos)), ...V.aparte].map(grupo))].sort();
     COLOR.clear(); grupos.forEach((g, i) => COLOR.set(g, S.PALETA[i % S.PALETA.length]));
@@ -140,17 +142,18 @@
     pintarPlano();
     pintarLista();
     buscar();
+    if (TELEFONO) pintarAsist();
   }
 
   function salaActual() { return V ? V.salas.find(s => s.codigo === SALA) : null; }
 
   function etiquetas(s) {
-    const varios = variosCursos(), et = new Map();
+    const varios = variosCursos(), et = new Map(), pres = TELEFONO ? presentesDe(s.codigo) : null;
     Object.entries(s.puestos).forEach(([pid, a]) => {
       const p = partesNombre(a), u = ubicacion(s.m, pid);
       et.set(pid, {
         l1: p.nombre, l2: p.apellido, l3: varios ? a.curso + ' · ' + a.paralelo : a.paralelo,
-        color: COLOR.get(grupo(a)), clase: MARCA === clave(a) ? 'marcado' : '',
+        color: COLOR.get(grupo(a)), clase: (MARCA === clave(a) ? 'marcado' : '') + (pres && pres.has(pid) ? ' presente' : ''),
         titulo: `${a.nombre} · ${a.curso} paralelo ${a.paralelo} · ${u.largo}`
       });
     });
@@ -173,6 +176,16 @@
 
   function pintarLista() {
     const s = salaActual(); if (!s) return;
+    const cab = document.querySelector('.lista-ay thead tr');
+    if (TOMANDO) {
+      cab.innerHTML = '<th class="n">Fila</th><th class="n">Silla</th><th>Alumno</th><th class="n">Presente</th>';
+      const filas = filasAsistencia(s);
+      $('#lista').innerHTML = filas.map(x => `<tr data-pid="${x.pid}" class="fila-as${x.p ? ' si' : ''}"><td class="n">${x.u.fila}</td><td class="n">${esc(x.u.silla)}</td><td>${esc(x.a.nombre)}</td>` +
+        `<td class="n"><button type="button" class="as-tog" aria-pressed="${x.p}" aria-label="${esc(x.a.nombre)}: ${x.p ? 'presente' : 'sin marcar'}">${CHECK_AS}</button></td></tr>`).join('') ||
+        `<tr><td colspan="4" class="vacio-as">${FILTRO_AS === 'faltan' ? 'No falta nadie por marcar.' : 'Nadie coincide.'}</td></tr>`;
+      return;
+    }
+    cab.innerHTML = '<th>Alumno</th><th class="n">Fila</th><th class="n">Silla</th>';
     $('#lista').innerHTML = Object.entries(s.puestos).map(([pid, a]) => ({ pid, a, u: ubicacion(s.m, pid) }))
       .sort((x, y) => x.a.nombre.localeCompare(y.a.nombre, 'es'))
       .map(x => `<tr data-pid="${x.pid}" class="${MARCA === clave(x.a) ? 'sel' : ''}"><td>${esc(x.a.nombre)}</td><td class="n">${x.u.fila}</td><td class="n">${esc(x.u.silla)}</td></tr>`).join('');
@@ -196,6 +209,7 @@
   function buscar() {
     const q = S.normalizar($('#buscar').value).split(/\s+/).filter(Boolean);
     const box = $('#resultados');
+    if (TOMANDO) { box.innerHTML = ''; return; }
     if (!q.length) { box.innerHTML = ''; return; }
     const coincide = a => { const n = S.normalizar(a.nombre); return q.every(t => n.includes(t)); };
     const hall = [];
@@ -212,14 +226,14 @@
       aparte.map(a => `<div class="res aparte"><b>${esc(a.nombre)}</b><span class="donde">Rinde en otro lugar: consulta al profesor.</span></div>`).join('')) ||
       '<p class="nota">No está en esta evaluación. Revisa cómo se escribe o consulta al profesor.</p>';
   }
-  $('#buscar').addEventListener('input', buscar);
+  $('#buscar').addEventListener('input', () => { if (TOMANDO) pintarLista(); else buscar(); });
   $('#buscar').addEventListener('keydown', e => {
     if (e.key === 'Enter') { const b = $('#resultados button.res'); if (b) { e.preventDefault(); b.click(); } }
     if (e.key === 'Escape') { $('#buscar').value = ''; MARCA = null; pintar(); }
   });
   $('#resultados').addEventListener('click', e => { const b = e.target.closest('button.res'); if (b) { MARCA = null; marcar(b.dataset.sala, b.dataset.pid, true); } });
-  $('#plano').addEventListener('click', e => { const p = e.target.closest('.puesto.nombre'); if (p) marcar(SALA, p.dataset.id, false); });
-  $('#lista').addEventListener('click', e => { const r = e.target.closest('[data-pid]'); if (r) marcar(SALA, r.dataset.pid, true); });
+  $('#plano').addEventListener('click', e => { const p = e.target.closest('.puesto.nombre'); if (!p) return; if (TOMANDO) marcarPresente(SALA, p.dataset.id); else marcar(SALA, p.dataset.id, false); });
+  $('#lista').addEventListener('click', e => { const r = e.target.closest('[data-pid]'); if (!r) return; if (TOMANDO) marcarPresente(SALA, r.dataset.pid); else marcar(SALA, r.dataset.pid, true); });
   $('#pestanas').addEventListener('click', e => { const b = e.target.closest('[data-sala]'); if (b) { SALA = b.dataset.sala; pintar(); } });
 
   // ---------- hora y término ----------
@@ -307,6 +321,7 @@
     const anim = RELOJ && !sinMovimiento();
     ponerReloj('fAhora', pad2(d.getHours()) + pad2(d.getMinutes()), anim);
     ponerReloj('fTermino', TERM ? TERM.replace(':', '') : '----', anim);
+    if (TELEFONO && seg !== null && seg <= 0 && !PROY) avisoConteo(false);
   }
 
   function verReloj(on) {
@@ -357,6 +372,154 @@
   window.addEventListener('beforeprint', armarImpresion);
   window.addEventListener('afterprint', () => { $('#impresion').innerHTML = ''; });
 
+
+  // ---------- asistencia y conteo: solo en el teléfono del ayudante ----------
+  // En el computador que proyecta no se dibuja nada de esto (ni el panel ni el aviso de conteo).
+  // Se marca por puesto; el servidor lo guarda por alumno y lo comparte con los otros ayudantes de la sala.
+  const TELEFONO = !!(window.matchMedia && matchMedia('(hover: none) and (pointer: coarse)').matches);
+  const ASIS = new Map();      // sala -> { presentes: Set(pid), conteo }
+  const PEND = new Map();      // 'sala|pid' -> { v, n }: marcas aún no confirmadas por el servidor
+  let TOMANDO = false, FILTRO_AS = 'todos', nPend = 0;
+  const POSPONER = new Map();  // sala -> hora (ms) hasta la que no se vuelve a mostrar el aviso de conteo
+
+  function tomarAsistencia(v) {
+    (v.salas || []).forEach(s => ASIS.set(s.codigo, { presentes: new Set(s.presentes || []), conteo: s.conteo || null }));
+  }
+  function presentesDe(codigo) {
+    const a = ASIS.get(codigo), out = new Set(a ? a.presentes : []);
+    PEND.forEach((p, k) => { const [c, pid] = k.split('|'); if (c === codigo) { if (p.v) out.add(pid); else out.delete(pid); } });
+    const s = V && V.salas.find(x => x.codigo === codigo);
+    return s ? new Set([...out].filter(pid => s.puestos[pid])) : out;
+  }
+
+  async function enviarMarca(codigo, pid) {
+    const k = codigo + '|' + pid, p = PEND.get(k); if (!p) return;
+    const n = p.n;
+    try {
+      const r = await D.marcarAsistencia(CODIGO, codigo, pid, p.v);
+      const a = ASIS.get(codigo); if (a && Array.isArray(r)) a.presentes = new Set(r);
+      if (PEND.get(k) && PEND.get(k).n === n) PEND.delete(k);
+      if (SIN_RED) { SIN_RED = false; pintarEstado(); }
+    } catch (e) {
+      if (e && e.estado >= 400 && e.estado < 500) { PEND.delete(k); toast(e.message || 'No se pudo marcar.'); }
+      else if (!SIN_RED) { SIN_RED = true; pintarEstado(); toast('Sin conexión: las marcas quedan en este teléfono y se envían al volver la señal.'); }
+    }
+    pintarAsist();
+  }
+  function marcarPresente(codigo, pid) {
+    if (!V) return;
+    const ya = presentesDe(codigo).has(pid);
+    PEND.set(codigo + '|' + pid, { v: !ya, n: ++nPend });
+    if (navigator.vibrate) { try { navigator.vibrate(12); } catch (e) { /* nada */ } }
+    pintarPlano(); pintarLista(); pintarAsist();
+    enviarMarca(codigo, pid);
+  }
+  // Reenvía las marcas pendientes (por ejemplo, al volver la señal).
+  function reenviar() { [...PEND.keys()].forEach(k => { const [c, pid] = k.split('|'); enviarMarca(c, pid); }); }
+
+  function filasAsistencia(s) {
+    const pres = presentesDe(s.codigo);
+    const q = S.normalizar($('#buscar').value).split(/\s+/).filter(Boolean);
+    return Object.entries(s.puestos).map(([pid, a]) => ({ pid, a, u: ubicacion(s.m, pid), p: pres.has(pid) }))
+      .filter(x => (FILTRO_AS === 'todos' || (FILTRO_AS === 'faltan' ? !x.p : x.p)) && q.every(t => S.normalizar(x.a.nombre).includes(t)))
+      .sort((x, y) => (x.u.fila - y.u.fila) || (s.m.porId[x.pid].si - s.m.porId[y.pid].si) || (s.m.porId[x.pid].col - s.m.porId[y.pid].col));
+  }
+
+  const hora = iso => { const d = new Date(iso); return isNaN(d) ? '' : hhmm(d); };
+  function pintarAsist() {
+    const box = $('#asist');
+    if (!box) return;
+    const s = salaActual();
+    if (!s) { box.hidden = true; return; }
+    box.hidden = false;
+    const total = Object.keys(s.puestos).length, n = presentesDe(s.codigo).size;
+    const a = ASIS.get(s.codigo) || {}, c = a.conteo;
+    const pendientes = [...PEND.keys()].filter(k => k.startsWith(s.codigo + '|')).length;
+    let estado = '';
+    if (c) {
+      const igual = c.contados === c.marcados, cambio = c.marcados !== n;
+      estado = `<p class="as-conf ${igual && !cambio ? 'ok' : 'av'}">${igual && !cambio ? CHECK_AS : ''}<span>Conteo confirmado a las ${hora(c.hora)}: contaste <b>${c.contados}</b> certámenes${igual ? '' : ` y había <b>${c.marcados}</b> presentes marcados`}.` +
+        `${cambio ? ' La asistencia cambió después: vuelve a contar.' : ''}</span></p>`;
+    }
+    box.innerHTML = `
+      <div class="as-cab">
+        <div class="as-num"><span class="rotulo">Asistencia${V.salas.length > 1 ? ' · ' + esc(nombreSala(s.codigo)) : ''}</span>
+          <b><span class="as-n">${n}</span> de ${total} presentes</b>${pendientes ? `<span class="as-pend">${pendientes} sin enviar</span>` : ''}</div>
+        <button type="button" class="btn ${TOMANDO ? '' : 'prim'}" id="asModo" aria-pressed="${TOMANDO}">${TOMANDO ? 'Listo' : 'Tomar asistencia'}</button>
+      </div>
+      <div class="as-barra" aria-hidden="true"><i style="width:${total ? (100 * n / total).toFixed(1) : 0}%"></i></div>
+      ${TOMANDO ? `${n ? '' : '<p class="as-ayuda">Pasa por cada puesto, revisa el carnet y toca al alumno para marcarlo presente. Otro toque lo desmarca. Si hay otro ayudante en la sala, ve tus marcas y tú las suyas.</p>'}
+      <div class="as-filtro" role="group" aria-label="Mostrar">${[['todos', 'Todos'], ['faltan', 'Faltan ' + (total - n)], ['presentes', 'Presentes ' + n]].map(([v, t]) => `<button type="button" data-fas="${v}" aria-pressed="${FILTRO_AS === v}">${t}</button>`).join('')}</div>` : ''}
+      ${estado}
+      <button type="button" class="btn as-contar" id="asContar">${c ? 'Contar de nuevo' : 'Contar certámenes'}</button>`;
+  }
+  const CHECK_AS = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg>';
+
+  function modoAsistencia(on) {
+    TOMANDO = on;
+    document.body.classList.toggle('tomando', on);
+    $('#resultados').innerHTML = '';
+    pintar();
+    window.scrollTo({ top: on ? Math.max(0, $('#asist').getBoundingClientRect().top + scrollY) : 0, behavior: sinMovimiento() ? 'auto' : 'smooth' });
+  }
+
+  // Aviso de conteo: al cumplirse el tiempo (con la hora de término de esta pantalla).
+  function avisoConteo(forzar) {
+    const s = salaActual(), dlg = $('#dlgConteo');
+    if (!s || !dlg || dlg.open) return;
+    const a = ASIS.get(s.codigo);
+    if (!forzar && ((a && a.conteo) || (POSPONER.get(s.codigo) || 0) > Date.now())) return;
+    const n = presentesDe(s.codigo).size;
+    dlg.dataset.sala = s.codigo; dlg.dataset.n = n;
+    dlg.innerHTML = `<form method="dialog" class="dlg-c">
+      <p class="rotulo">${forzar ? 'Conteo' : 'Tiempo cumplido'} · Sala ${esc(nombreSala(s.codigo))}</p>
+      ${n ? `<h2>Cuenta los certámenes</h2>
+        <p class="dlg-txt">Deben ser</p><p class="dlg-n">${n}</p><p class="dlg-txt">los alumnos que marcaste presentes.</p>
+        <div class="dlg-acc"><button class="btn prim" value="ok">Conté ${n}</button><button class="btn" value="otro" type="button" id="dlgOtro">Conté otra cantidad</button></div>
+        <div class="dlg-otro" hidden><label class="rotulo" for="dlgCant">¿Cuántos certámenes contaste?</label>
+          <input id="dlgCant" type="number" inputmode="numeric" min="0" max="2000">
+          <p class="dlg-nota">Si no coincide, revisa la lista: puede faltar marcar a alguien, o alguien se fue sin entregar.</p>
+          <button class="btn prim" value="guardar">Guardar</button></div>`
+      : `<h2>No hay presentes marcados</h2><p class="dlg-txt">Marca la asistencia de la sala antes de contar los certámenes.</p>
+        <div class="dlg-acc"><button class="btn prim" value="tomar">Tomar asistencia</button></div>`}
+      <button class="btn-mini dlg-luego" value="luego">Ahora no</button></form>`;
+    const otro = dlg.querySelector('#dlgOtro');
+    if (otro) otro.onclick = () => { dlg.querySelector('.dlg-otro').hidden = false; dlg.querySelector('.dlg-acc').hidden = true; const i = dlg.querySelector('#dlgCant'); i.focus(); };
+    try { dlg.showModal(); } catch (e) { dlg.setAttribute('open', ''); }
+    if (!forzar && navigator.vibrate) { try { navigator.vibrate([180, 90, 180]); } catch (e) { /* nada */ } }
+  }
+  async function cerrarConteo() {
+    const dlg = $('#dlgConteo'), r = dlg.returnValue, sala = dlg.dataset.sala;
+    if (r === 'luego') { POSPONER.set(sala, Date.now() + 3 * 60000); toast('Te lo recuerdo en 3 minutos.'); return; }
+    if (r === 'tomar') { POSPONER.set(sala, Date.now() + 3 * 60000); if (!TOMANDO) modoAsistencia(true); return; }
+    let cant = null;
+    if (r === 'ok') cant = +dlg.dataset.n;
+    if (r === 'guardar') { const v = dlg.querySelector('#dlgCant').value; if (v === '' || isNaN(+v)) { toast('Escribe cuántos certámenes contaste.'); POSPONER.set(sala, Date.now() + 15000); return; } cant = +v; }
+    if (cant === null) { POSPONER.set(sala, Date.now() + 3 * 60000); return; }
+    try {
+      const c = await D.confirmarConteo(CODIGO, sala, cant);
+      const a = ASIS.get(sala); if (a) a.conteo = c;
+      toast(c.contados === c.marcados ? 'Conteo confirmado: coincide con la asistencia.' : `Conteo guardado: contaste ${c.contados} y hay ${c.marcados} presentes marcados.`);
+    } catch (e) { toast('No se pudo guardar el conteo. Revisa la conexión y vuelve a intentar.'); POSPONER.set(sala, Date.now() + 20000); }
+    pintarAsist();
+  }
+
+  function prepararTelefono() {
+    if (!TELEFONO || $('#asist')) return;
+    const box = document.createElement('section');
+    box.className = 'asist'; box.id = 'asist'; box.setAttribute('aria-label', 'Asistencia'); box.hidden = true;
+    $('#pestanas').after(box);
+    const dlg = document.createElement('dialog');
+    dlg.id = 'dlgConteo'; dlg.className = 'dlg-conteo';
+    document.body.appendChild(dlg);
+    dlg.addEventListener('close', cerrarConteo);
+    box.addEventListener('click', e => {
+      if (e.target.closest('#asModo')) modoAsistencia(!TOMANDO);
+      else if (e.target.closest('#asContar')) avisoConteo(true);
+      else { const f = e.target.closest('[data-fas]'); if (f) { FILTRO_AS = f.dataset.fas; pintarAsist(); pintarLista(); } }
+    });
+  }
+
   // ---------- cambios del profesor ----------
   function pintarEstado() {
     const e = $('#estado');
@@ -372,6 +535,7 @@
     let v;
     try { v = await D.publicoPorCodigo(CODIGO); } catch (e) { SIN_RED = true; pintarEstado(); return; }
     SIN_RED = false; REVISADO = new Date();
+    if (TELEFONO && v && !v.antes && !v.expirada) { tomarAsistencia(v); if (PEND.size) reenviar(); }
     if (!v) { clearInterval(tRevisar); return portada('El profesor retiró esta distribución. Si necesitas verla, pídele el link nuevo.'); }
     if (v.expirada) { clearInterval(tRevisar); return portada(`El link de «${v.nombre}» ya expiró: funciona hasta el día siguiente a la evaluación.`); }
     if (v.antes) { clearInterval(tRevisar); return espera(v); }   // el profesor movió la evaluación más tarde
@@ -381,7 +545,7 @@
       if (TERM === terminoAntes || !TERM) { TERM = terminoGuardado() || V.horaTermino; $('#termino').value = TERM; }
       reloj();
       toast('El profesor actualizó la distribución: ya se muestra la versión nueva.');
-    }
+    } else if (TELEFONO) { pintarPlano(); if (TOMANDO) pintarLista(); pintarAsist(); }
     pintarEstado();
   }
   // Hoy los datos viven en este navegador: el aviso de otra pestaña llega al instante.

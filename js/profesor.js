@@ -14,7 +14,7 @@
 
   let EV = null, OPC = new Map(), CURSOS = [], ALUMNOS = [], POR_ID = {}, HIST = [];
   let PASO = 0, SALA_VER = null, RES_SALA = null, SEL = null;
-  let FIL = { q: '', tipo: 'todos' }, BUSCA_CURSO = '';
+  let FIL = { q: '', tipo: 'todos' }, BUSCA_CURSO = '', ASIS_EV = null;
 
   // ---------- utilidades ----------
   function toast(msg) {
@@ -31,7 +31,7 @@
       id: null, nombre: '', fecha: hoy(), horaInicio: '10:00', horaTermino: '11:30',
       salas: [], cursos: {},
       mezcla: { reparto: 'mezclado', llenarSalas: 'parejo', llenado: 'adelante', reglas: { paralelo: true, curso: true, apellido: true, historial: true, adelante: true } },
-      adelante: [], excluidos: [], semilla: null, resultado: null, firma: null, estado: 'borrador'
+      adelante: [], excluidos: [], movilidad: [], semilla: null, resultado: null, firma: null, estado: 'borrador'
     };
   }
   function opcNueva() { const op = S.opcionesBase(); op.patron = 'alternado'; return op; }
@@ -65,13 +65,15 @@
     ALUMNOS.sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
     POR_ID = Object.fromEntries(ALUMNOS.map(a => [a.id, a]));
     const ids = new Set(ALUMNOS.map(a => a.id));
-    const antes = EV.adelante.length + EV.excluidos.length;
+    if (!EV.movilidad) EV.movilidad = [];
+    const antes = EV.adelante.length + EV.excluidos.length + EV.movilidad.length;
     EV.adelante = EV.adelante.filter(i => ids.has(i));
     EV.excluidos = EV.excluidos.filter(i => ids.has(i));
+    EV.movilidad = EV.movilidad.filter(i => ids.has(i));
     // Si se fue de la lista un alumno marcado (adelante o aparte), no es un cambio del profesor:
     // la distribución no se vuelve a sortear sola; se muestra el aviso de lista cambiada.
-    if (EV.firma && EV.adelante.length + EV.excluidos.length !== antes) {
-      try { const f = JSON.parse(EV.firma); f.a = EV.adelante.slice().sort(); f.x = EV.excluidos.slice().sort(); EV.firma = JSON.stringify(f); } catch (e) {}
+    if (EV.firma && EV.adelante.length + EV.excluidos.length + EV.movilidad.length !== antes) {
+      try { const f = JSON.parse(EV.firma); f.a = EV.adelante.slice().sort(); f.x = EV.excluidos.slice().sort(); if (f.r || EV.movilidad.length) f.r = EV.movilidad.slice().sort(); if (f.r && !f.r.length) delete f.r; EV.firma = JSON.stringify(f); } catch (e) {}
     }
   }
 
@@ -117,7 +119,7 @@
   }
 
   async function abrir(e) {
-    EV = e; SEL = null; FIL = { q: '', tipo: 'todos' }; BUSCA_CURSO = '';
+    EV = e; if (!EV.movilidad) EV.movilidad = []; SEL = null; ASIS_EV = null; FIL = { q: '', tipo: 'todos' }; BUSCA_CURSO = '';
     cargarOpc();
     CURSOS = await D.cursos();
     await recargarAlumnos();
@@ -240,7 +242,7 @@
       $('#opSala').innerHTML = '<p class="usuario">Las opciones de uso aparecen al elegir una sala.</p>';
     } else {
       const m = S.modelo(SALA_VER), ev = S.evaluar(m, op);
-      S.dibujar($('#lienzo'), m, ev, { opciones: op });
+      S.dibujar($('#lienzo'), m, ev, { opciones: op, puerta: op.puerta });
       $('#opSala').innerHTML = `
         <div><h3>${nombreSala(SALA_VER)}</h3><p class="usuario">${esc(m.sala.descripcion)}</p></div>
         <div><h3>Patrón de sillas</h3><select id="oPatron">${S.patrones(m.sala).map(p => `<option value="${p.id}"${p.id === op.patron ? ' selected' : ''}>${p.nombre}</option>`).join('')}</select></div>
@@ -248,12 +250,15 @@
         <div><h3>Columnas de la pared</h3><select id="oPared">
           ${[['ninguna', 'Usar las columnas de la pared'], ['ambas', 'No usar ninguna de las dos'], ['izq', 'No usar la de la izquierda'], ['der', 'No usar la de la derecha']].map(([v, t]) => `<option value="${v}"${v === op.pared ? ' selected' : ''}>${t}</option>`).join('')}
         </select></div>
+        <div><h3>Puerta de la sala</h3><select id="oPuerta">${[['', 'No indicada'], ['ad-izq', 'Adelante, a la izquierda'], ['ad-der', 'Adelante, a la derecha'], ['at-izq', 'Atrás, a la izquierda'], ['at-der', 'Atrás, a la derecha']].map(([v, t]) => `<option value="${v}"${v === (op.puerta || '') ? ' selected' : ''}>${t}</option>`).join('')}</select>
+          <p class="usuario">Mirando hacia la pizarra. Sirve para sentar junto a ella a quienes tienen movilidad reducida.</p></div>
         <div class="numeros"><span>Sillas de la sala</span><b>${m.capacidad}</b><span>Se usan</span><b>${ev.disponibles}</b></div>
         ${EV.salas.length > 1 ? '<button type="button" class="btn" id="oTodas">Aplicar estas opciones a todas las salas</button>' : ''}
         <button type="button" class="btn" id="oLimpiar">Quitar los bloqueos hechos a mano</button>`;
       $('#oPatron').onchange = e => { op.patron = e.target.value; refrescarSalas(); };
       $('#oFila').onchange = e => { op.filaPorMedio = e.target.checked; refrescarSalas(); };
       $('#oPared').onchange = e => { op.pared = e.target.value; refrescarSalas(); };
+      $('#oPuerta').onchange = e => { op.puerta = e.target.value; refrescarSalas(); };
       $('#oLimpiar').onclick = () => { op.filas.clear(); op.columnas.clear(); op.asientos.clear(); refrescarSalas(); };
       if ($('#oTodas')) $('#oTodas').onclick = () => {
         EV.salas.forEach(s => { if (s.codigo === SALA_VER) return; const o = OPC.get(s.codigo);
@@ -330,20 +335,25 @@
   function pasoAlumnos() {
     $('#paso').innerHTML = `<div class="tarjeta">
       <h2>Alumnos</h2>
-      <p class="intro">Marca a quienes deben sentarse adelante y a quienes rinden en otro lugar (por ejemplo, con apoyo de inclusión). Del resto se encarga el sorteo.</p>
+      <p class="intro">Marca a quienes deben sentarse adelante, a quienes tienen movilidad reducida (se sientan junto a la puerta) y a quienes rinden en otro lugar (por ejemplo, con apoyo de inclusión). Del resto se encarga el sorteo.</p>
+      <div id="notaPuerta"></div>
       <div class="barra" id="barraAl"></div>
       <div class="filtros"><input class="buscar" id="buscarAl" type="search" placeholder="Buscar por nombre o rol" value="${esc(FIL.q)}">
-        ${[['todos', 'Todos'], ['adelante', 'Adelante'], ['excluidos', 'Rinden aparte']].map(([v, t]) => `<button type="button" data-fil="${v}" aria-pressed="${FIL.tipo === v}">${t}</button>`).join('')}</div>
+        ${[['todos', 'Todos'], ['adelante', 'Adelante'], ['movilidad', 'Movilidad reducida'], ['excluidos', 'Rinden aparte']].map(([v, t]) => `<button type="button" data-fil="${v}" aria-pressed="${FIL.tipo === v}">${t}</button>`).join('')}</div>
       <div class="tabla-alumnos"><table><thead><tr><th>Nombre</th><th>Rol</th><th>Curso</th><th>Paralelo</th><th></th></tr></thead><tbody id="tAl"></tbody></table></div>
       ${pie()}</div>`;
     $('#buscarAl').addEventListener('input', e => { FIL.q = e.target.value; pintarAlumnos(); });
     $('#paso .filtros').addEventListener('click', e => { const b = e.target.closest('[data-fil]'); if (b) { FIL.tipo = b.dataset.fil; $('#paso .filtros').querySelectorAll('[data-fil]').forEach(x => x.setAttribute('aria-pressed', x === b)); pintarAlumnos(); } });
     $('#tAl').addEventListener('click', e => {
       const b = e.target.closest('[data-tog]'); if (!b) return;
-      const id = b.closest('tr').dataset.id, lista = b.dataset.tog === 'ad' ? EV.adelante : EV.excluidos;
-      const i = lista.indexOf(id); if (i >= 0) lista.splice(i, 1); else lista.push(id);
-      if (b.dataset.tog === 'ex' && EV.excluidos.includes(id)) EV.adelante = EV.adelante.filter(x => x !== id);
-      if (b.dataset.tog === 'ad' && EV.adelante.includes(id)) EV.excluidos = EV.excluidos.filter(x => x !== id);
+      const id = b.closest('tr').dataset.id, t = b.dataset.tog;
+      const listas = { ad: 'adelante', mv: 'movilidad', ex: 'excluidos' };
+      const lista = EV[listas[t]], i = lista.indexOf(id);
+      if (i >= 0) lista.splice(i, 1);
+      else {   // las tres marcas se excluyen entre sí
+        lista.push(id);
+        Object.keys(listas).forEach(k => { if (k !== t) EV[listas[k]] = EV[listas[k]].filter(x => x !== id); });
+      }
       pintarAlumnos();
     });
     pintarAlumnos();
@@ -351,27 +361,37 @@
   function pintarAlumnos() {
     const q = S.normalizar(FIL.q);
     const lista = ALUMNOS.filter(a => (!q || S.normalizar(a.nombre).includes(q) || a.rol.includes(q)) &&
-      (FIL.tipo === 'todos' || (FIL.tipo === 'adelante' ? EV.adelante.includes(a.id) : EV.excluidos.includes(a.id))));
+      (FIL.tipo === 'todos' || EV[FIL.tipo].includes(a.id)));
     $('#tAl').innerHTML = lista.map(a => {
-      const ad = EV.adelante.includes(a.id), ex = EV.excluidos.includes(a.id);
+      const ad = EV.adelante.includes(a.id), ex = EV.excluidos.includes(a.id), mv = EV.movilidad.includes(a.id);
       return `<tr data-id="${a.id}" class="${ex ? 'excluido' : ''}"><td>${esc(a.nombre)}</td><td>${esc(a.rol)}</td><td>${a.curso}</td><td>${a.paralelo}</td>
-        <td><div class="acc"><button type="button" class="tog ad" data-tog="ad" aria-pressed="${ad}">Adelante</button><button type="button" class="tog ex" data-tog="ex" aria-pressed="${ex}">Rinde aparte</button></div></td></tr>`;
+        <td><div class="acc"><button type="button" class="tog ad" data-tog="ad" aria-pressed="${ad}">Adelante</button><button type="button" class="tog mv" data-tog="mv" aria-pressed="${mv}">Movilidad reducida</button><button type="button" class="tog ex" data-tog="ex" aria-pressed="${ex}">Rinde aparte</button></div></td></tr>`;
     }).join('') || '<tr><td colspan="5" class="usuario">Nadie coincide con el filtro.</td></tr>';
     const cap = capTotal(), n = nARendir();
-    $('#barraAl').innerHTML = `A sentar: <b>${n}</b> · Adelante: <b>${EV.adelante.length}</b> · Rinden aparte: <b>${EV.excluidos.length}</b> · Puestos: <b>${cap}</b>` +
+    const sinPuerta = EV.movilidad.length ? EV.salas.filter(x => !OPC.get(x.codigo).puerta).map(x => nombreSala(x.codigo)) : [];
+    $('#notaPuerta').innerHTML = sinPuerta.length ? `<div class="advertencia"><b>Falta indicar la puerta de ${sinPuerta.join(', ')}.</b> Hazlo en el paso Salas para sentar junto a ella a quienes tienen movilidad reducida. Si no, quedan en la primera fila, en la orilla.</div>` : '';
+    $('#barraAl').innerHTML = `A sentar: <b>${n}</b> · Adelante: <b>${EV.adelante.length}</b>${EV.movilidad.length ? ` · Movilidad reducida: <b>${EV.movilidad.length}</b>` : ''} · Rinden aparte: <b>${EV.excluidos.length}</b> · Puestos: <b>${cap}</b>` +
       ` · ${estadoCap(n, () => 'caben todos')}`;
     actualizarPie();
   }
 
   // ---------- 6. resultado ----------
-  const firma = () => JSON.stringify({ s: EV.salas.map(s => [s.codigo, S.opcionesAJson(OPC.get(s.codigo))]), c: EV.cursos, m: EV.mezcla, a: EV.adelante.slice().sort(), x: EV.excluidos.slice().sort() });
+  // Lo que, si cambia, obliga a sortear de nuevo. La puerta y la movilidad reducida solo cuentan si hay
+  // alumnos marcados (así las distribuciones guardadas antes no se vuelven a sortear solas).
+  const firma = () => {
+    const mov = (EV.movilidad || []).length;
+    const op = c => { const j = S.opcionesAJson(OPC.get(c)); if (!mov || !j.puerta) delete j.puerta; return j; };
+    return JSON.stringify(Object.assign({ s: EV.salas.map(s => [s.codigo, op(s.codigo)]), c: EV.cursos, m: EV.mezcla, a: EV.adelante.slice().sort(), x: EV.excluidos.slice().sort() },
+      mov ? { r: EV.movilidad.slice().sort() } : {}));
+  };
 
+  const conMarcas = a => Object.assign({}, a, { adelante: EV.adelante.includes(a.id), excluir: EV.excluidos.includes(a.id), movilidad: (EV.movilidad || []).includes(a.id) });
   async function sortear(semilla) {
     HIST = await D.historial(EV.cursos, EV.id);
     const reglas = {};
     // Las reglas de mezcla se aplican siempre; el profesor no las ve ni las cambia.
     Object.keys(S.REGLAS_BASE).forEach(k => { reglas[k] = S.REGLAS_BASE[k]; });
-    const alumnos = ALUMNOS.map(a => Object.assign({}, a, { adelante: EV.adelante.includes(a.id), excluir: EV.excluidos.includes(a.id) }));
+    const alumnos = ALUMNOS.map(conMarcas);
     const r = S.sortear({
       alumnos, reglas, historial: HIST, semilla,
       salas: EV.salas.map(s => ({ codigo: s.codigo, opciones: OPC.get(s.codigo), llenado: EV.mezcla.llenado })),
@@ -397,6 +417,7 @@
       HIST = await D.historial(EV.cursos, EV.id);
     }
     if (!EV.resultado.salas.some(s => s.codigo === RES_SALA)) RES_SALA = EV.resultado.salas[0].codigo;
+    await cargarAsistencia();
     pintarResultado();
   }
 
@@ -428,8 +449,9 @@
     const sinUbicar = ALUMNOS.filter(a => !conPuesto.has(a.id) && !EV.excluidos.includes(a.id)).length;
     const cambioLista = yaNo || sinUbicar ? `<div class="aviso aviso-lista" role="status"><b>La lista del curso cambió desde que se hizo esta distribución.</b>
       ${[yaNo && `${yaNo} ${yaNo === 1 ? 'alumno ya no está' : 'alumnos ya no están'} en la lista (su puesto queda vacío)`, sinUbicar && `${sinUbicar} ${sinUbicar === 1 ? 'alumno nuevo no tiene' : 'alumnos nuevos no tienen'} puesto`].filter(Boolean).join(' y ')}.
-      Sortea de nuevo para usar la lista actual${EV.estado === 'publicada' ? ': el código y el link de los ayudantes mostrarán la versión nueva' : ''}.
-      <button type="button" class="btn" id="btnListaNueva">Sortear con la lista actual</button></div>` : '';
+      ${sinUbicar ? 'Puedes ubicar solo a los nuevos en los puestos libres, sin mover a nadie más, o sortear de nuevo a todos' : 'Puedes quitarlos de la distribución sin mover a nadie más, o sortear de nuevo a todos'}${EV.estado === 'publicada' ? '. El código y el link de los ayudantes muestran el cambio sin enviarlos otra vez' : ''}.
+      <span class="aviso-acc"><button type="button" class="btn prim" id="btnSoloNuevos">${sinUbicar ? 'Ubicar solo a los nuevos' : 'Quitar a quienes ya no están'}</button>
+      <button type="button" class="btn" id="btnListaNueva">Sortear de nuevo a todos</button></span></div>` : '';
     $('#paso').innerHTML = `
       ${cambioLista}
       ${EV.estado === 'publicada' ? `<div class="publicado">
@@ -455,9 +477,9 @@
         <div class="res-grid">
           <div>
             <div class="pestanas" id="pestRes">${R.salas.map(s => `<button type="button" data-sala="${s.codigo}" aria-selected="${s.codigo === RES_SALA}">${nombreSala(s.codigo)} · ${Object.keys(s.asignacion).length}</button>`).join('')}</div>
-            <div class="colores leyenda" style="margin:0 0 10px">${grupos.map(g => `<span><i style="background:${color.get(g)};border-color:${color.get(g)}"></i>${g}</span>`).join('')}<span><i style="box-shadow:inset 0 0 0 2px var(--esquina)"></i>Adelante</span>${nExtra ? '<span><i class="ex"></i>Silla extra</span>' : ''}</div>
+            <div class="colores leyenda" style="margin:0 0 10px">${grupos.map(g => `<span><i style="background:${color.get(g)};border-color:${color.get(g)}"></i>${g}</span>`).join('')}<span><i style="box-shadow:inset 0 0 0 2px var(--esquina)"></i>Adelante</span>${EV.movilidad.length ? '<span><i style="box-shadow:inset 0 0 0 2px var(--ok)"></i>Movilidad reducida</span>' : ''}${nExtra ? '<span><i class="ex"></i>Silla extra</span>' : ''}</div>
             <div class="lienzo" id="lienzoRes"></div>
-            <p class="ayuda-res" id="ayudaSel">${SEL ? 'Ahora haz clic en otro puesto, de esta u otra sala, para intercambiar o mover.' : 'Para cambiar a alguien de puesto: clic en el alumno y luego en otro puesto (ocupado o libre), de esta u otra sala.'}</p>
+            <p class="ayuda-res" id="ayudaSel">${SEL ? 'Ahora haz clic en otro puesto, de esta u otra sala, para intercambiar o mover.' : 'Para cambiar a alguien de puesto, arrástralo a otro puesto: si está ocupado, los dos se intercambian. Para llevarlo a otra sala, déjalo un momento sobre la pestaña de esa sala. También sirve hacer clic en el alumno y luego en el otro puesto.'}</p>
           </div>
           <div class="tarjeta lista-sala"><table><thead><tr><th>Alumno</th><th class="n">Fila</th></tr></thead><tbody id="listaRes"></tbody></table></div>
         </div>
@@ -470,7 +492,8 @@
             <button type="button" class="btn prim" id="btnPublicar">${EV.estado === 'publicada' ? 'Guardar y actualizar link' : 'Publicar'}</button>
           </div>
         </div>
-      </div>`;
+      </div>
+      ${htmlAsistencia()}`;
 
     // sala visible
     const m = S.modelo(RES_SALA), asig = asignacionDe(RES_SALA);
@@ -481,30 +504,34 @@
       const g = a.curso + ' ' + a.paralelo;
       et.set(pid, {
         l1: corto(a), l2: a.paralelo, color: color.get(g),
-        clase: (EV.adelante.includes(aid) ? 'adelante' : '') + (ev.porId[pid].disponible ? '' : ' extra') + (SEL && SEL.codigo === RES_SALA && SEL.pid === pid ? ' sel-origen' : ''),
+        clase: (EV.adelante.includes(aid) ? 'adelante' : EV.movilidad.includes(aid) ? 'movilidad' : '') + (ev.porId[pid].disponible ? '' : ' extra') + (SEL && SEL.codigo === RES_SALA && SEL.pid === pid ? ' sel-origen' : ''),
         titulo: `${a.nombre} · rol ${a.rol} · ${a.curso} paralelo ${a.paralelo} · fila ${m.porId[pid].fila}${ev.porId[pid].disponible ? '' : ' · silla extra'}`
       });
     });
-    S.dibujar($('#lienzoRes'), m, ev, { etiquetas: et, maxU: 64 });
+    S.dibujar($('#lienzoRes'), m, ev, { etiquetas: et, maxU: 64, puerta: OPC.get(RES_SALA).puerta });
     $('#listaRes').innerHTML = Object.entries(asig).map(([pid, aid]) => ({ pid, a: POR_ID[aid] })).filter(x => x.a)
       .sort((x, y) => x.a.nombre.localeCompare(y.a.nombre, 'es'))
       .map(x => `<tr data-pid="${x.pid}" class="${SEL && SEL.pid === x.pid && SEL.codigo === RES_SALA ? 'sel' : ''}"><td>${esc(x.a.nombre)}</td><td class="n">${m.porId[x.pid].fila}</td></tr>`).join('');
 
     $('#pestRes').onclick = e => { const b = e.target.closest('[data-sala]'); if (b) { RES_SALA = b.dataset.sala; pintarResultado(); } };
-    $('#lienzoRes').onclick = e => { const p = e.target.closest('.puesto'); if (p) clicPuesto(p.dataset.id); };
+    $('#lienzoRes').onclick = e => { if (Date.now() < sinClicHasta) return; const p = e.target.closest('.puesto'); if (p) clicPuesto(p.dataset.id); };
+    prepararArrastre();
     $('#listaRes').onclick = e => { const r = e.target.closest('[data-pid]'); if (r) clicPuesto(r.dataset.pid); };
     $('#btnResortear').onclick = async () => {
       if (EV.manual && !confirm('Se pierden los cambios hechos a mano. ¿Sortear de nuevo?')) return;
       SEL = null; await sortear(semillaNueva()); pintarResultado(); toast('Nuevo sorteo listo.');
     };
     $('#btnGuardar').onclick = () => guardar(false);
+    if ($('#btnAsisAct')) $('#btnAsisAct').onclick = async () => { await cargarAsistencia(); pintarResultado(); toast('Asistencia actualizada.'); };
     if ($('#btnListaNueva')) $('#btnListaNueva').onclick = () => $('#btnResortear').click();
+    if ($('#btnSoloNuevos')) $('#btnSoloNuevos').onclick = ubicarSoloNuevos;
     $('#btnPdf').onclick = () => {
       S.descargarPdf(S.pdfListas(EV, POR_ID), `Lista ${EV.nombre} ${EV.fecha}`);
       toast('Lista descargada: una página por paralelo, con la sala de cada alumno.');
     };
     $('#btnExcel').onclick = () => {
-      S.descargarExcel(S.excelListas(EV, POR_ID), `Lista ${EV.nombre} ${EV.fecha}`);
+      const asis = asistenciaPorAlumno();
+      S.descargarExcel(S.excelListas(EV, POR_ID, asis.size ? asis : null), `Lista ${EV.nombre} ${EV.fecha}`);
       toast('Lista descargada en Excel: una hoja por paralelo, con la sala de cada alumno.');
     };
     $('#btnPublicar').onclick = async () => {
@@ -525,6 +552,79 @@
     });
   }
 
+
+  // Lista cambiada: deja a todos en su puesto, quita a quienes ya no están y sienta solo a los nuevos.
+  async function ubicarSoloNuevos() {
+    const R = EV.resultado;
+    let quitados = 0;
+    R.salas.forEach(s => Object.keys(s.asignacion).forEach(pid => { if (!POR_ID[s.asignacion[pid]]) { delete s.asignacion[pid]; quitados++; } }));
+    const sentados = new Set(R.salas.flatMap(s => Object.values(s.asignacion)));
+    const nuevos = ALUMNOS.filter(a => !sentados.has(a.id) && !EV.excluidos.includes(a.id)).map(conMarcas);
+    const porId = Object.fromEntries(ALUMNOS.map(a => [a.id, conMarcas(a)]));
+    const r = S.ubicarNuevos({ resultado: R, nuevos, porId, historial: HIST, semilla: semillaNueva(),
+      salas: EV.salas.map(s => ({ codigo: s.codigo, opciones: OPC.get(s.codigo) })) });
+    R.sinPuesto = r.sinPuesto;
+    S.medirResultado(R, POR_ID, HIST);
+    SEL = null;
+    await guardar(true);
+    pintarResultado();
+    const partes = [r.ubicados.length && `${r.ubicados.length} ${r.ubicados.length === 1 ? 'alumno nuevo quedó' : 'alumnos nuevos quedaron'} en puestos libres`,
+      quitados && `se ${quitados === 1 ? 'quitó 1 alumno' : 'quitaron ' + quitados + ' alumnos'} que ya no está${quitados === 1 ? '' : 'n'} en la lista`,
+      r.sinPuesto.length && `${r.sinPuesto.length} sin puesto: agrega otra sala`].filter(Boolean);
+    toast((partes.join('; ') || 'No había cambios') + '. Los demás siguen en su puesto.');
+  }
+
+  // ---------- asistencia marcada por los ayudantes ----------
+  async function cargarAsistencia() {
+    ASIS_EV = null;
+    if (!EV || !EV.id || EV.estado !== 'publicada' || !D.asistencia) return;
+    try { ASIS_EV = await D.asistencia(EV.id); } catch (e) { ASIS_EV = null; }
+  }
+  const hhmm = iso => { const d = new Date(iso); return isNaN(d) ? '' : String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
+  // Asistencia por alumno: «Presente» o «Ausente», solo en las salas donde los ayudantes la tomaron.
+  function asistenciaPorAlumno() {
+    const A = ASIS_EV, out = new Map();
+    if (!A || !EV.resultado) return out;
+    const pres = new Set(A.presentes || []);
+    EV.resultado.salas.forEach(s => {
+      const ids = Object.values(s.asignacion);
+      if (!ids.some(id => pres.has(id)) && !(A.salas || {})[s.codigo]) return;   // sala sin asistencia
+      ids.forEach(id => out.set(id, pres.has(id) ? 'Presente' : 'Ausente'));
+    });
+    return out;
+  }
+  function htmlAsistencia() {
+    const A = ASIS_EV;
+    if (!A || (!(A.presentes || []).length && !Object.keys(A.salas || {}).length)) return '';
+    const por = asistenciaPorAlumno(), R = EV.resultado;
+    const filasSala = R.salas.map(s => {
+      const ids = Object.values(s.asignacion).filter(id => POR_ID[id]), c = (A.salas || {})[s.codigo];
+      if (!ids.some(id => por.has(id))) return `<tr><td>${nombreSala(s.codigo)}</td><td class='n'>—</td><td class='n'>—</td><td><span class='usuario'>sin asistencia</span></td></tr>`;
+      const p = ids.filter(id => por.get(id) === 'Presente').length;
+      const cont = c ? (c.contados === c.marcados ? `<span class='ok-t'>contaron ${c.contados}: coincide</span>` : `<span class='av-t'>contaron ${c.contados}, había ${c.marcados} marcados</span>`) + ` <span class='usuario'>· ${hhmm(c.hora)}</span>`
+        : '<span class="usuario">sin confirmar</span>';
+      return `<tr><td>${nombreSala(s.codigo)}</td><td class='n'>${p}</td><td class='n'>${ids.length - p}</td><td>${cont}</td></tr>`;
+    });
+    const grupos = new Map();
+    por.forEach((v, id) => {
+      const a = POR_ID[id]; if (!a) return;
+      const k = a.curso + ' · paralelo ' + a.paralelo;
+      if (!grupos.has(k)) grupos.set(k, { p: 0, aus: [] });
+      if (v === 'Presente') grupos.get(k).p++; else grupos.get(k).aus.push(a);
+    });
+    const ks = [...grupos.keys()].sort((x, y) => x.localeCompare(y, 'es', { numeric: true }));
+    const nAus = ks.reduce((t, k) => t + grupos.get(k).aus.length, 0);
+    return `<div class='tarjeta asis-res'>
+      <div class='inicio-cab'><div><h2>Asistencia</h2><p>La marcan los ayudantes en su teléfono, revisando el carnet de cada alumno en su puesto.</p></div><button type='button' class='btn' id='btnAsisAct'>Actualizar</button></div>
+      <div class='asis-grid'>
+        <table class='tabla-asis'><thead><tr><th>Sala</th><th class='n'>Presentes</th><th class='n'>Ausentes</th><th>Certámenes contados</th></tr></thead><tbody>${filasSala.join('')}</tbody></table>
+        <table class='tabla-asis'><thead><tr><th>Curso y paralelo</th><th class='n'>Presentes</th><th class='n'>Ausentes</th></tr></thead><tbody>${ks.map(k => `<tr><td>${esc(k)}</td><td class='n'>${grupos.get(k).p}</td><td class='n'>${grupos.get(k).aus.length}</td></tr>`).join('')}</tbody></table>
+      </div>
+      ${nAus ? `<details class='asis-aus'><summary>Ver ausentes (${nAus})</summary>${ks.filter(k => grupos.get(k).aus.length).map(k => `<h3>${esc(k)}</h3><ul>${grupos.get(k).aus.sort((a, b) => a.nombre.localeCompare(b.nombre, 'es')).map(a => `<li>${esc(a.nombre)}</li>`).join('')}</ul>`).join('')}</details>` : ''}
+      <p class='ayuda-res'>La lista en Excel trae una columna con la asistencia de cada alumno.</p>
+    </div>`;
+  }
+
   async function clicPuesto(pid) {
     const asig = asignacionDe(RES_SALA);
     if (!SEL) {
@@ -532,19 +632,80 @@
       SEL = { codigo: RES_SALA, pid }; pintarResultado(); return;
     }
     if (SEL.codigo === RES_SALA && SEL.pid === pid) { SEL = null; pintarResultado(); return; }
-    const ev = S.evaluar(S.modelo(RES_SALA), OPC.get(RES_SALA)).porId[pid];
-    if (!asig[pid] && !ev.disponible) { toast('Ese puesto no se usa con las opciones de esta sala.'); return; }
-    const origen = asignacionDe(SEL.codigo);
-    const a = origen[SEL.pid], b = asig[pid];
-    asig[pid] = a;
-    if (b) origen[SEL.pid] = b; else delete origen[SEL.pid];
-    EV.manual = true;
+    const o = SEL;
     SEL = null;
+    await mover(o, { codigo: RES_SALA, pid });
+  }
+
+  // Mueve al alumno del puesto o al puesto d; si d estaba ocupado, los dos se intercambian.
+  async function mover(o, d) {
+    const asig = asignacionDe(d.codigo), origen = asignacionDe(o.codigo);
+    if (o.codigo === d.codigo && o.pid === d.pid) { pintarResultado(); return; }
+    const ev = S.evaluar(S.modelo(d.codigo), OPC.get(d.codigo)).porId[d.pid];
+    if (!asig[d.pid] && !ev.disponible) { pintarResultado(); toast('Ese puesto no se usa con las opciones de esta sala.'); return; }
+    const a = origen[o.pid], b = asig[d.pid];
+    if (!a) { pintarResultado(); return; }
+    asig[d.pid] = a;
+    if (b) origen[o.pid] = b; else delete origen[o.pid];
+    EV.manual = true;
     S.medirResultado(EV.resultado, POR_ID, HIST);
     await guardar(true);
     pintarResultado();
     toast(b ? `Se intercambiaron ${corto(POR_ID[a])} y ${corto(POR_ID[b])}` : `${POR_ID[a].nombre} cambió de puesto`);
   }
+
+
+  // ---------- arrastrar a un alumno a otro puesto ----------
+  // Se suelta sobre otro puesto (si está ocupado, los dos se intercambian). Para llevarlo a otra sala,
+  // se deja un momento sobre la pestaña de esa sala. El clic en un alumno y luego en otro puesto sigue sirviendo.
+  let ARR = null, sinClicHasta = 0;
+  function prepararArrastre() {
+    const lz = $('#lienzoRes'); if (!lz) return;
+    lz.onpointerdown = e => {
+      if (e.button !== 0 || ARR) return;
+      const p = e.target.closest('.puesto.nombre'); if (!p) return;
+      ARR = { codigo: RES_SALA, pid: p.dataset.id, x0: e.clientX, y0: e.clientY, activo: false, el: null, destino: null, tab: null };
+    };
+  }
+  function limpiarMarcasArrastre() { document.querySelectorAll('#lienzoRes .destino, #lienzoRes .origen-arr').forEach(x => x.classList.remove('destino', 'origen-arr')); }
+  document.addEventListener('pointermove', e => {
+    if (!ARR) return;
+    if (!ARR.activo) {
+      if (Math.hypot(e.clientX - ARR.x0, e.clientY - ARR.y0) < 6) return;
+      const a = POR_ID[asignacionDe(ARR.codigo)[ARR.pid]]; if (!a) { ARR = null; return; }
+      ARR.activo = true;
+      if (SEL) { SEL = null; const h = $('#ayudaSel'); if (h) h.textContent = ''; document.querySelectorAll('#lienzoRes .sel-origen').forEach(x => x.classList.remove('sel-origen')); }
+      const g = document.createElement('div'); g.className = 'fantasma'; g.textContent = a.nombre; document.body.appendChild(g); ARR.el = g;
+      document.body.classList.add('arrastrando');
+      const o = document.querySelector(`#lienzoRes .puesto[data-id="${ARR.pid}"]`); if (o) o.classList.add('origen-arr');
+    }
+    e.preventDefault();
+    ARR.el.style.transform = `translate(${e.clientX + 14}px, ${e.clientY + 12}px)`;
+    const bajo = document.elementFromPoint(e.clientX, e.clientY);
+    const p = bajo && bajo.closest('#lienzoRes .puesto');
+    const dest = p && !(ARR.codigo === RES_SALA && p.dataset.id === ARR.pid) ? p.dataset.id : null;
+    if (dest !== ARR.destino) { limpiarMarcasArrastre(); if (dest) p.classList.add('destino'); if (ARR.codigo === RES_SALA) { const o = document.querySelector(`#lienzoRes .puesto[data-id="${ARR.pid}"]`); if (o) o.classList.add('origen-arr'); } ARR.destino = dest; }
+    const tab = bajo && bajo.closest('#pestRes [data-sala]');
+    if (tab && tab.dataset.sala !== RES_SALA) {
+      if (!ARR.tab || ARR.tab.sala !== tab.dataset.sala) {
+        if (ARR.tab) clearTimeout(ARR.tab.t);
+        const sala = tab.dataset.sala;
+        ARR.tab = { sala, t: setTimeout(() => { if (ARR && ARR.activo) { RES_SALA = sala; ARR.destino = null; ARR.tab = null; pintarResultado(); } }, 450) };
+      }
+    } else if (ARR.tab) { clearTimeout(ARR.tab.t); ARR.tab = null; }
+  }, { passive: false });
+  function terminarArrastre(soltar) {
+    const A = ARR; ARR = null;
+    if (!A) return;
+    if (A.tab) clearTimeout(A.tab.t);
+    if (!A.activo) return;
+    sinClicHasta = Date.now() + 350;   // el clic que sigue al soltar no cuenta
+    A.el.remove(); document.body.classList.remove('arrastrando'); limpiarMarcasArrastre();
+    if (soltar && A.destino) mover({ codigo: A.codigo, pid: A.pid }, { codigo: RES_SALA, pid: A.destino });
+  }
+  document.addEventListener('pointerup', () => terminarArrastre(true));
+  document.addEventListener('pointercancel', () => terminarArrastre(false));
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && ARR && ARR.activo) terminarArrastre(false); });
 
   // ---------- eventos generales ----------
   document.addEventListener('click', e => {

@@ -58,6 +58,22 @@
     return [...v].map(x => ALF[x % ALF.length]).join('');
   }
 
+  const CLAVE_ASIST = 'salas-usm-demo-asistencia';
+  const leerAsist = () => { try { return JSON.parse(localStorage.getItem(CLAVE_ASIST) || '{}'); } catch (e) { return {}; } };
+  const escribirAsist = o => { try { localStorage.setItem(CLAVE_ASIST, JSON.stringify(o)); } catch (e) { /* sin almacenamiento */ } };
+  function presentesDe(e, sala) {
+    const t = leerAsist()[e.id], s = e.resultado.salas.find(x => x.codigo === sala);
+    if (!t || !s) return [];
+    const p = new Set(t.presentes);
+    return Object.keys(s.asignacion).filter(pid => p.has(s.asignacion[pid]));
+  }
+  function evAbierta(codigo) {
+    codigo = String(codigo || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    const e = leer().find(x => x.codigo === codigo && x.estado === 'publicada' && x.resultado);
+    if (!e) throw new Error('No hay ninguna evaluación publicada con ese código.');
+    return e;
+  }
+
   S.Datos = {
     modo: 'prueba',
     MINUTOS_ANTES: 15,   // el link del ayudante abre esta cantidad de minutos antes del inicio
@@ -136,7 +152,8 @@
           const sala = (e.salas || []).find(x => x.codigo === s.codigo);
           const puestos = {};
           Object.entries(s.asignacion).forEach(([pid, aid]) => { const a = por.get(aid); if (a) puestos[pid] = ficha(a); });
-          return { codigo: s.codigo, opciones: sala ? sala.opciones : null, puestos };
+          const t = leerAsist()[e.id];
+          return { codigo: s.codigo, opciones: sala ? sala.opciones : null, puestos, presentes: presentesDe(e, s.codigo), conteo: t && t.salas[s.codigo] || null };
         }),
         aparte: (e.excluidos || []).map(id => por.get(id)).filter(Boolean).map(ficha)
       };
@@ -217,6 +234,26 @@
 
     async eliminar(id) {
       escribir(leer().filter(x => x.id !== id));
+    },
+
+    // Asistencia (modo de prueba: en este navegador). Se marca por alumno, como en línea.
+    async asistencia(id) {
+      const t = leerAsist()[id] || {};
+      return { presentes: t.presentes || [], salas: t.salas || {} };
+    },
+    async marcarAsistencia(codigo, sala, pid, presente) {
+      const e = evAbierta(codigo), s = e.resultado.salas.find(x => x.codigo === sala), aid = s && s.asignacion[pid];
+      if (!aid) throw new Error('Ese puesto ya no tiene alumno: el profesor cambió la distribución.');
+      const todo = leerAsist(), t = todo[e.id] = todo[e.id] || { presentes: [], salas: {} };
+      t.presentes = t.presentes.filter(x => x !== aid); if (presente) t.presentes.push(aid);
+      escribirAsist(todo);
+      return presentesDe(e, sala);
+    },
+    async confirmarConteo(codigo, sala, contados) {
+      const e = evAbierta(codigo), todo = leerAsist(), t = todo[e.id] = todo[e.id] || { presentes: [], salas: {} };
+      t.salas[sala] = { marcados: presentesDe(e, sala).length, contados: contados | 0, hora: new Date().toISOString() };
+      escribirAsist(todo);
+      return t.salas[sala];
     },
 
     // Pares de vecinos de evaluaciones publicadas que comparten algún curso con la selección.

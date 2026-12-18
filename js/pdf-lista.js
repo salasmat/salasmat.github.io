@@ -97,7 +97,7 @@
       const a = porId[id]; if (!a) return;
       const k = a.curso + '|' + a.paralelo;
       if (!grupos.has(k)) grupos.set(k, { curso: a.curso, paralelo: a.paralelo, alumnos: [] });
-      grupos.get(k).alumnos.push({ nombre: conApellido(a), sala: sala[id] });
+      grupos.get(k).alumnos.push({ id, nombre: conApellido(a), sala: sala[id] });
     });
     const lista = [...grupos.values()].sort((x, y) => x.curso.localeCompare(y.curso, 'es') || x.paralelo.localeCompare(y.paralelo, 'es', { numeric: true }));
     lista.forEach(g => g.alumnos.sort((x, y) => x.nombre.localeCompare(y.nombre, 'es')));

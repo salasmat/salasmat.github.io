@@ -96,7 +96,9 @@
     // Proyectando, las filas van más juntas: la silla crece y el nombre se lee mejor.
     const g = S.geometria(m, extras.compacto ? 0.26 : null);
     const off = { x: G.etiqueta, y: G.pizarra + G.cabecera - g.minY };
-    const W = g.ancho + G.etiqueta + 0.2, H = off.y + g.alto + 0.3;
+    // Puerta de la sala (opcional): una marca en la esquina que corresponde, mirando hacia la pizarra.
+    const puerta = extras.puerta || '', pDer = /der$/.test(puerta), pAtras = /^at/.test(puerta);
+    const W = g.ancho + G.etiqueta + 0.2, H = off.y + g.alto + 0.3 + (puerta && pAtras ? 0.8 : 0);
     const disponible = Math.max(320, (extras.ancho || cont.clientWidth) - 8);
     let U = Math.min(extras.maxU || 48, disponible / (g.ancho + G.etiqueta + 0.4));
     if (extras.maxAlto) U = Math.min(U, extras.maxAlto / H);
@@ -114,7 +116,13 @@
     h.push(`<div class="plano${sx > 1.05 ? ' ancho' : ''}" style="width:${px(Wtot)};height:${px(H)};--u:${U.toFixed(1)}px;--ux:${(U * sx).toFixed(1)}px">`);
     // Pizarra delgada (máx. 30 px), centrada en su franja para que no quede un hueco bajo ella.
     const altoPiz = Math.min(0.62, 30 / U), franja = G.pizarra - 0.05;
-    h.push(`<div class="pizarra" style="left:${X(0)};width:${WX(g.ancho)};top:${px(Math.max(0, (franja - altoPiz) / 2))};height:${px(altoPiz)}">Pizarra</div>`);
+    const anchoP = Math.min(2, g.ancho * 0.3), corta = puerta && !pAtras ? anchoP + 0.25 : 0;
+    h.push(`<div class="pizarra" style="left:${X(puerta && !pAtras && !pDer ? corta : 0)};width:${WX(g.ancho - corta)};top:${px(Math.max(0, (franja - altoPiz) / 2))};height:${px(altoPiz)}">Pizarra</div>`);
+
+    if (puerta) {
+      const altoP = Math.min(0.62, 30 / U), yP = pAtras ? off.y + g.alto + 0.2 : Math.max(0, (franja - altoP) / 2);
+      h.push(`<div class="puerta" style="left:${X(pDer ? g.ancho - anchoP : 0)};top:${px(yP)};width:${WX(anchoP)};height:${px(altoP)}" title="Puerta de la sala">Puerta</div>`);
+    }
 
     // Cabecera de columnas (clic = bloquear la columna).
     const opc = extras.opciones;

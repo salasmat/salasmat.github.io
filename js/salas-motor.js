@@ -104,14 +104,15 @@
       pared: 'ninguna',         // columnas de la pared que no se usan: 'ninguna' | 'izq' | 'der' | 'ambas'
       filas: new Set(),         // filas bloqueadas a mano
       columnas: new Set(),      // 'sección:columna' bloqueadas a mano
-      asientos: new Map()       // id -> 'bloq' | 'hab' (habilitado a mano aunque otra regla lo bloquee)
+      asientos: new Map(),      // id -> 'bloq' | 'hab' (habilitado a mano aunque otra regla lo bloquee)
+      puerta: ''                // 'ad-izq' | 'ad-der' | 'at-izq' | 'at-der' (mirando a la pizarra); '' = no indicada
     };
   };
 
   // Para guardar las opciones (los Set y Map no pasan a JSON).
   S.opcionesAJson = op => ({
     patron: op.patron, filaPorMedio: op.filaPorMedio, pared: op.pared,
-    filas: [...op.filas], columnas: [...op.columnas], asientos: [...op.asientos]
+    filas: [...op.filas], columnas: [...op.columnas], asientos: [...op.asientos], puerta: op.puerta || ''
   });
   S.opcionesDesdeJson = j => {
     const op = S.opcionesBase();
@@ -122,6 +123,7 @@
     op.filas = new Set(j.filas || []);
     op.columnas = new Set(j.columnas || []);
     op.asientos = new Map(j.asientos || []);
+    op.puerta = j.puerta || '';
     return op;
   };
 
