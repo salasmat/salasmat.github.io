@@ -98,3 +98,18 @@
 .adm-tabla .n { text-align: right; font-variant-numeric: lining-nums tabular-nums; }
 .sem-nom { font-family: var(--f-titulo); font-size: 17px; font-variant-numeric: lining-nums; }
 .adm-tabla.tabla-ev th.n, .adm-tabla.tabla-ev td.n { text-align: right; }
+
+/* lista pegada */
+.pegar-lista { margin-top: 12px; }
+.pegar-lista > summary { cursor: pointer; color: var(--acento); font-size: 14px; padding: 6px 0; width: fit-content; }
+.pegar-cuerpo { display: grid; grid-template-columns: minmax(160px, 220px) minmax(0, 1fr); gap: 12px 20px; align-items: start; padding-top: 8px; }
+.pegar-cuerpo .btn { grid-column: 2; justify-self: start; }
+.pegar-curso input { text-transform: uppercase; }
+@media (max-width: 640px) { .pegar-cuerpo { grid-template-columns: 1fr; } .pegar-cuerpo .btn { grid-column: 1; } }
+
+/* comparación con la lista cargada */
+.rev-cmp { border-left: 3px solid var(--acento); padding: 2px 0 2px 12px; display: flex; flex-direction: column; gap: 6px; }
+.rev-cmp-t { font-size: 14.5px; font-variant-numeric: tabular-nums; }
+.ok-t { color: var(--ok); }
+.rev-nombres { columns: 2 260px; column-gap: 24px; font-size: 13.5px; padding: 4px 0 0 18px; }
+.rev-nombres li { break-inside: avoid; }

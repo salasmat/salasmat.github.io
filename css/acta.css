@@ -197,3 +197,7 @@ h1, h2, .curso .cab b, .curso .cab span, .barra b, .barra, .pestanas-ay button, 
 .publicado .ayuda-res { margin: 0; }
 .publicado .ayuda-res .btn { margin-left: 6px; vertical-align: middle; }
 .sem-badge { font-family: var(--f-serif); font-size: 13px; font-weight: 400; font-variant: small-caps; letter-spacing: .06em; color: var(--suave); border: 1px solid var(--linea-fuerte); border-radius: 2px; padding: 1px 8px; vertical-align: middle; margin-left: 8px; font-variant-numeric: lining-nums; }
+
+.aviso-lista { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; font-size: 14px; line-height: 1.5; margin-bottom: 16px; padding: 12px 14px; }
+.aviso-lista b { width: 100%; }
+.aviso-lista .btn { margin-left: auto; }
