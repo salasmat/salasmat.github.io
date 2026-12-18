@@ -143,18 +143,20 @@
         cabecera(perfil, opciones);
         return perfil;
       }
-      let motivo = '';
+      let motivo = '', recien = false;
       for (;;) {
-        if (!S.Nube.haySesion()) await pedirAcceso(motivo);
+        if (!S.Nube.haySesion()) { await pedirAcceso(motivo); recien = true; }
         let perfil;
         try { perfil = await S.Datos.perfil(true); } catch (e) { await S.Nube.salir(); motivo = e.message; continue; }
         if (!perfil.activo) { await S.Nube.salir(); motivo = 'Esta cuenta está desactivada. Habla con la coordinación docente.'; continue; }
-        if (opciones.admin && perfil.rol !== 'admin') { await S.Nube.salir(); motivo = 'Esta página es solo para la administración.'; continue; }
+        // Una sola entrada: cada cuenta termina en su página (la sesión sigue abierta).
+        if (opciones.admin && perfil.rol !== 'admin') { location.replace('profesor.html'); return new Promise(() => {}); }
         if (perfil.debeCambiar) {
           await pedirClaveNueva(perfil, false);
           perfil = await S.Datos.perfil(true);
         }
         try { await S.Nube.rpc('registrar_acceso'); } catch (e) { /* no es grave */ }
+        if (recien && !opciones.admin && perfil.rol === 'admin') { location.replace('admin.html'); return new Promise(() => {}); }
         ocultar();
         cabecera(perfil, opciones);
         return perfil;

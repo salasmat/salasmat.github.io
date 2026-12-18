@@ -83,6 +83,7 @@
     EV = null; SEL = null;
     $('#asistente').hidden = true; $('#inicio').hidden = false;
     const lista = await D.evaluaciones();
+    const sem = S.Nube && S.Nube.activa ? (await D.perfil()).semestre : '';
     const fila = e => {
       const n = e.resultado ? e.resultado.salas.reduce((a, s) => a + Object.keys(s.asignacion).length, 0) : 0;
       const cursos = Object.keys(e.cursos || {}).filter(c => e.cursos[c].length).join(', ');
@@ -92,7 +93,7 @@
         `<td class="ev-acc"><div class="acc"><button class="btn" data-acc="abrir">Abrir</button><button class="btn" data-acc="duplicar">Duplicar</button><button class="btn peligro" data-acc="eliminar">Eliminar</button></div></td></tr>`;
     };
     $('#inicio').innerHTML = `<div class="tarjeta">
-      <div class="inicio-cab"><div><h2>Evaluaciones</h2><p>Distribuciones guardadas y publicadas. Duplica una para el certamen siguiente del mismo curso.</p></div><button type="button" class="btn prim" id="btnNueva">Nueva distribución</button></div>
+      <div class="inicio-cab"><div><h2>Evaluaciones${sem ? ` <span class="sem-badge">${esc(sem)}</span>` : ''}</h2><p>Distribuciones guardadas y publicadas. Duplica una para el certamen siguiente del mismo curso.</p></div><button type="button" class="btn prim" id="btnNueva">Nueva distribución</button></div>
       ${lista.length ? `<table class="tabla-ev"><thead><tr><th>Evaluación</th><th>Fecha</th><th>Salas</th><th class="n">Alumnos</th><th>Estado</th><th></th></tr></thead><tbody>${lista.map(fila).join('')}</tbody></table>`
         : `<div class="vacio"><p><b>Todavía no hay evaluaciones.</b></p><p>Crea una distribución nueva: el asistente te guía en seis pasos.</p></div>`}
     </div>`;
@@ -398,12 +399,17 @@
   // Link para los ayudantes. Desde el sitio (o la prueba local en localhost) es relativo a la página;
   // si el sistema se abrió como archivo del computador (file://), apunta siempre al sitio público.
   const SITIO = 'https://salasmat.github.io/';
-  const linkAyudante = c => new URL('./#' + S.codigoLegible(c), /^https?:$/.test(location.protocol) ? location.href : SITIO).href;
+  const BASE = /^https?:$/.test(location.protocol) ? location.href : SITIO;
+  const linkAyudante = c => new URL('./#' + S.codigoLegible(c), BASE).href;
+  // Entrada general de los ayudantes: ahí escriben el código.
+  const ENTRADA_AY = new URL('./ayudantes', BASE).href;
+  const sinProtocolo = u => u.replace(/^https?:\/\//, '');
 
   function pintarResultado() {
     const R = EV.resultado;
     const sent = R.salas.reduce((a, s) => a + Object.keys(s.asignacion).length, 0);
     const link = EV.codigo ? linkAyudante(EV.codigo) : '';
+    const codigo = EV.codigo ? S.codigoLegible(EV.codigo) : '';
     const grupos = [...new Set(ALUMNOS.map(a => a.curso + ' ' + a.paralelo))].sort();
     const color = new Map(grupos.map((g, i) => [g, PALETA[i % PALETA.length]]));
     // Sillas extra ocupadas (fuera de las opciones de uso) por sala.
@@ -411,10 +417,17 @@
     const extras = R.salas.map(s => [s.codigo, extraDe(s.codigo)]).filter(x => x[1]);
     const nExtra = extras.reduce((t, x) => t + x[1], 0);
     $('#paso').innerHTML = `
-      ${EV.estado === 'publicada' ? `<div class="publicado"><b>Publicada.</b> Link para los ayudantes: <code>${esc(link)}</code>
-        <button type="button" class="btn" id="btnCopiar" style="margin-left:6px">Copiar</button>
-        <a class="btn" href="${esc(link)}" target="_blank" rel="noopener" style="margin-left:4px">Abrir</a>
-        <p class="ayuda-res" style="margin-top:6px">Si cambias algo aquí, el link muestra la versión nueva sin enviarlo otra vez. Abre ${D.MINUTOS_ANTES} minutos antes del inicio y funciona hasta el día siguiente a la evaluación.</p></div>` : ''}
+      ${EV.estado === 'publicada' ? `<div class="publicado">
+        <b>Publicada</b>
+        <div class="pub-fila"><span class="rotulo">Código</span><code class="pub-codigo">${esc(codigo)}</code>
+          <button type="button" class="btn" data-copiar="codigo">Copiar código</button></div>
+        <div class="pub-fila"><span class="rotulo">Link directo</span><code>${esc(link)}</code>
+          <button type="button" class="btn" data-copiar="link">Copiar link</button>
+          <a class="btn" href="${esc(link)}" target="_blank" rel="noopener">Abrir</a></div>
+        <p class="ayuda-res">Envía a los ayudantes el código o el link. Con el código entran en <b>${esc(sinProtocolo(ENTRADA_AY))}</b>.</p>
+        <div class="pub-fila"><button type="button" class="btn prim" data-copiar="mensaje">Copiar mensaje para los ayudantes</button>
+          <span class="ayuda-res">Trae el link, el código y la hora a la que se abre.</span></div>
+        <p class="ayuda-res">Si cambias algo aquí, el código y el link muestran la versión nueva sin enviarlos otra vez. Abren ${D.MINUTOS_ANTES} minutos antes del inicio y funcionan hasta el día siguiente a la evaluación.</p></div>` : ''}
       <div class="tarjeta">
         <h2>${esc(EV.nombre)}</h2>
         <p class="intro">${fechaTxt(EV.fecha)} · ${esc(EV.horaInicio)}–${esc(EV.horaTermino)} · ${R.salas.map(s => nombreSala(s.codigo)).join(', ')}${EV.manual ? ' · con cambios hechos a mano' : ''}</p>
@@ -481,9 +494,19 @@
     $('#btnPublicar').onclick = async () => {
       volcarOpc();
       Object.assign(EV, await D.publicar(EV));
-      pintarResultado(); toast('Publicada. Copia el link y envíalo a los ayudantes.');
+      pintarResultado(); toast('Publicada. Envía a los ayudantes el código o el link.');
     };
-    if ($('#btnCopiar')) $('#btnCopiar').onclick = () => { navigator.clipboard && navigator.clipboard.writeText(link).then(() => toast('Link copiado.'), () => toast('No se pudo copiar: selecciona el link y cópialo.')); };
+    const textos = {
+      codigo: [codigo, 'Código copiado.'],
+      link: [link, 'Link copiado.'],
+      mensaje: [`Distribución de salas · ${EV.nombre}\n${fechaTxt(EV.fecha)}, ${EV.horaInicio}–${EV.horaTermino} · ${R.salas.map(s => nombreSala(s.codigo)).join(', ')}\n\n` +
+        `Link: ${link}\nO entra en ${sinProtocolo(ENTRADA_AY)} y escribe el código ${codigo}.\n\nSe abre ${D.MINUTOS_ANTES} minutos antes del inicio.`, 'Mensaje copiado: pégalo en el correo o chat de los ayudantes.']
+    };
+    document.querySelectorAll('[data-copiar]').forEach(b => b.onclick = () => {
+      const [txt, ok] = textos[b.dataset.copiar];
+      if (!navigator.clipboard) { toast('No se pudo copiar: selecciónalo y cópialo a mano.'); return; }
+      navigator.clipboard.writeText(txt).then(() => toast(ok), () => toast('No se pudo copiar: selecciónalo y cópialo a mano.'));
+    });
   }
 
   async function clicPuesto(pid) {

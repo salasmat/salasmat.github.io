@@ -25,8 +25,8 @@
   async function recargar() {
     RES = await A.resumen();
     $('#semCursos').textContent = 'Semestre ' + RES.semestre;
-    $('#semNuevo').value = RES.semestre;
     pintarCursos(); pintarProfes(); pintarRevision();
+    try { pintarSemestres(await A.semestres()); } catch (e) { $('#tablaSem').innerHTML = `<p class="mal-t">${esc(e.message)}</p>`; }
   }
 
   // ---------- pestañas ----------
@@ -256,11 +256,19 @@
       <tbody>${ps.map(p => `<tr><td class="ev-nom"><b>${esc(p.nombre)}</b>${p.rol === 'admin' ? ' <span class="usuario">· administración</span>' : ''}</td>
         <td data-l="Usuario" class="mono">${esc(p.usuario)}</td><td data-l="Estado">${estado(p)}</td><td data-l="Último ingreso" class="nw">${fechaHora(p.ultimo)}</td>
         <td class="ev-acc">${p.rol === 'admin' ? '' : `<div class="acc"><button class="btn" data-rest="${esc(p.usuario)}">Restablecer clave</button>
-          <button class="btn${p.activo ? ' peligro' : ''}" data-act="${esc(p.usuario)}" data-v="${p.activo ? '0' : '1'}">${p.activo ? 'Desactivar' : 'Activar'}</button></div>`}</td></tr>`).join('')}</tbody></table>`;
+          <button class="btn" data-act="${esc(p.usuario)}" data-v="${p.activo ? '0' : '1'}">${p.activo ? 'Desactivar' : 'Activar'}</button>
+          <button class="btn peligro" data-borrar="${esc(p.usuario)}" data-nombre="${esc(p.nombre)}" data-n="${p.evaluaciones || 0}">Eliminar</button></div>`}</td></tr>`).join('')}</tbody></table>`;
     document.querySelectorAll('[data-rest]').forEach(b => b.onclick = async () => {
       const u = b.dataset.rest;
       if (!confirm(`¿Restablecer la clave de ${u}?\n\nLa clave vuelve a ser «${u}» y deberá elegir una nueva al entrar.`)) return;
       try { await A.restablecer(u, u); toast(`Listo: la clave de ${u} es «${u}» hasta que entre y la cambie.`); await recargar(); } catch (e) { toast(e.message); }
+    });
+    document.querySelectorAll('[data-borrar]').forEach(b => b.onclick = async () => {
+      const u = b.dataset.borrar, n = +b.dataset.n;
+      if (!confirm(`¿Eliminar la cuenta de ${b.dataset.nombre} (${u})?\n\n` +
+        (n ? `También se borran sus ${n} evaluación${n === 1 ? '' : 'es'} y sus links de ayudantes. ` : '') +
+        'No se puede deshacer. Si solo quieres que no entre, usa Desactivar.')) return;
+      try { await A.eliminarCuenta(u); toast(`Cuenta ${u} eliminada.`); await recargar(); } catch (e) { toast(e.message); }
     });
     document.querySelectorAll('[data-act]').forEach(b => b.onclick = async () => {
       const u = b.dataset.act, v = b.dataset.v === '1';
@@ -272,13 +280,45 @@
   // =====================================================================
   // Semestre
   // =====================================================================
-  $('#fSemestre').addEventListener('submit', async e => {
+  let SEMS = [];
+  const nSem = (n, uno, varios) => `${n} ${n === 1 ? uno : varios}`;
+  function pintarSemestres(lista) {
+    SEMS = lista || [];
+    $('#tablaSem').innerHTML = `<table class="adm-tabla tabla-ev">
+      <thead><tr><th>Semestre</th><th class="n">Cursos</th><th class="n">Alumnos</th><th class="n">Evaluaciones</th><th></th></tr></thead>
+      <tbody>${SEMS.map(s => `<tr><td class="ev-nom"><b class="sem-nom">${esc(s.nombre)}</b></td>
+        <td data-l="Cursos" class="n">${s.cursos}</td><td data-l="Alumnos" class="n">${s.alumnos}</td><td data-l="Evaluaciones" class="n">${s.evaluaciones}</td>
+        <td class="ev-acc">${s.actual ? '<span class="estado pub">Actual</span>' : `<div class="acc">
+          <button class="btn" data-usar="${esc(s.nombre)}">Usar este semestre</button>
+          <button class="btn peligro" data-borrar-sem="${esc(s.nombre)}">Eliminar</button></div>`}</td></tr>`).join('')}</tbody></table>`;
+    document.querySelectorAll('[data-usar]').forEach(b => b.onclick = () => cambiarA(b.dataset.usar, false));
+    document.querySelectorAll('[data-borrar-sem]').forEach(b => b.onclick = async () => {
+      const s = SEMS.find(x => x.nombre === b.dataset.borrarSem);
+      if (!confirm(`¿Eliminar el semestre ${s.nombre}?\n\nSe borran para siempre ${nSem(s.cursos, 'lista de curso', 'listas de curso')} (${nSem(s.alumnos, 'alumno', 'alumnos')}) y ${nSem(s.evaluaciones, 'evaluación', 'evaluaciones')}, con sus links de ayudantes. No se puede deshacer.`)) return;
+      const escrito = prompt(`Para confirmar, escribe el nombre del semestre: ${s.nombre}`);
+      if (escrito == null) return;
+      if (escrito.trim().toUpperCase() !== s.nombre) { toast('El nombre no coincide: no se eliminó nada.'); return; }
+      try { await A.eliminarSemestre(s.nombre); toast(`Semestre ${s.nombre} eliminado.`); await recargar(); } catch (e) { toast(e.message); }
+    });
+  }
+  const normSem = s => String(s || '').trim().replace(/\s+/g, ' ').toUpperCase();
+  async function cambiarA(s, nuevo) {
+    const ant = RES.semestre;
+    if (!confirm(nuevo
+      ? `¿Crear el semestre ${s} y usarlo?\n\nLos profesores pasan a trabajar en ${s} (todavía sin listas). El semestre ${ant} queda guardado con todo lo que tiene.`
+      : `¿Usar el semestre ${s}?\n\nLos profesores pasan a ver los cursos y evaluaciones de ${s}. El semestre ${ant} queda guardado.`)) return;
+    try {
+      await A.semestre(s); $('#semNuevo').value = ''; await recargar();
+      toast(`Semestre actual: ${s}. ${ant} quedó guardado; si ya no lo necesitas, puedes eliminarlo en esta lista.`);
+    } catch (err) { toast(err.message); }
+  }
+  $('#fSemestre').addEventListener('submit', e => {
     e.preventDefault();
-    const s = $('#semNuevo').value.trim();
-    if (!/^\d{4}-[12]$/.test(s)) { toast('Escribe el semestre como 2027-1 o 2027-2.'); $('#semNuevo').focus(); return; }
+    const s = normSem($('#semNuevo').value);
+    if (!/^\d{4}-[12]( [A-Z]{2,10})?$/.test(s)) { toast('Escribe el semestre como 2027-1, 2027-2 o 2026-2 PAE.'); $('#semNuevo').focus(); return; }
     if (s === RES.semestre) { toast('Ese ya es el semestre actual.'); return; }
-    if (!confirm(`¿Cambiar al semestre ${s}?\n\nLos profesores dejarán de ver los cursos de ${RES.semestre} hasta que cargues las listas nuevas.`)) return;
-    try { await A.semestre(s); await recargar(); toast(`Semestre ${s}. Ahora carga las listas de curso.`); } catch (err) { toast(err.message); }
+    if (SEMS.some(x => x.nombre === s)) { cambiarA(s, false); return; }
+    cambiarA(s, true);
   });
 
   // ---------- general ----------

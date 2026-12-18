@@ -172,9 +172,20 @@
         const a = leerAdmin(), p = a.profesores.find(x => x.usuario === usuario);
         if (p) { p.activo = activo; escribirAdmin(a); }
       },
+      // Modo de prueba: un solo semestre en el navegador (en línea se guardan todos).
       async semestre(s) {
-        if (!/^\d{4}-[12]$/.test(s)) throw new Error('Escribe el semestre como 2027-1 o 2027-2');
+        s = String(s || '').trim().replace(/\s+/g, ' ').toUpperCase();
+        if (!/^\d{4}-[12]( [A-Z]{2,10})?$/.test(s)) throw new Error('Escribe el semestre como 2027-1, 2027-2 o 2026-2 PAE');
         const a = leerAdmin(); a.semestre = s; a.cursos = {}; escribirAdmin(a);
+      },
+      async semestres() {
+        const a = leerAdmin();
+        return [{ nombre: a.semestre, actual: true, cursos: Object.keys(a.cursos).length, alumnos: 0, evaluaciones: 0 }];
+      },
+      async eliminarSemestre() { throw new Error('En el modo de prueba hay un solo semestre.'); },
+      async eliminarCuenta(usuario) {
+        const a = leerAdmin(); a.profesores = a.profesores.filter(p => p.usuario !== usuario); escribirAdmin(a);
+        return { evaluaciones: 0 };
       },
       async cargarCurso(codigo, lista, forzar) {
         const a = leerAdmin(); codigo = String(codigo).trim().toUpperCase();

@@ -78,7 +78,9 @@
     },
 
     async evaluaciones() {
-      const filas = await N.leer('evaluaciones', 'select=*&order=actualizado.desc');
+      // Solo las del semestre actual: las de semestres anteriores quedan guardadas.
+      const p = await this.perfil();
+      const filas = await N.leer('evaluaciones', 'select=*&order=actualizado.desc&semestre=eq.' + encodeURIComponent(p.semestre));
       return filas.map(deFila);
     },
 
@@ -119,6 +121,9 @@
       restablecer: (usuario, clave) => N.rpc('admin_restablecer_clave', { p_usuario: usuario, p_clave: clave }),
       activar: (usuario, activo) => N.rpc('admin_activar', { p_usuario: usuario, p_activo: !!activo }),
       semestre: s => N.rpc('admin_semestre', { p_semestre: s }),
+      semestres: () => N.rpc('admin_semestres'),
+      eliminarSemestre: s => N.rpc('admin_eliminar_semestre', { p_semestre: s }),
+      eliminarCuenta: u => N.rpc('admin_eliminar_cuenta', { p_usuario: u }),
       cargarCurso: (codigo, alumnos, forzar) => N.rpc('admin_cargar_curso', { p_codigo: codigo, p_alumnos: alumnos, p_forzar: !!forzar })
     },
 
