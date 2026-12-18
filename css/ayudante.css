@@ -235,3 +235,70 @@ body.proyectando .cab.lect, body.proyectando .nfila.lect { font-size: max(11px, 
   .ay-hora .resto { flex-basis: 100%; border-left: 0; padding: 4px 0 0; min-height: 0; }
   .acciones .btn { flex: 1 1 0; padding-inline: 8px; }
 }
+/* ---------- asistencia y conteo (solo en el teléfono del ayudante; el computador no los dibuja) ---------- */
+.asist { display: flex; flex-direction: column; gap: 10px; margin: 14px 16px 0; padding: 14px 14px 12px; background: var(--superficie);
+  border: 1px solid var(--linea); border-radius: var(--r2); }
+.asist[hidden] { display: none; }
+.as-cab { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.as-num { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.as-num b { font-family: var(--f-num); font-size: 19px; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: .01em; }
+.as-num .as-n { font-size: 26px; }
+.as-pend { font-size: 12px; color: var(--esquina); font-family: var(--f-num); letter-spacing: .03em; }
+.as-cab .btn { min-height: 44px; padding: 8px 16px; font-size: 15px; flex: none; }
+.as-barra { height: 6px; background: var(--mueble); border-radius: 3px; overflow: hidden; }
+.as-barra i { display: block; height: 100%; background: var(--ok); border-radius: 3px; transition: width 260ms var(--ease-out); }
+.as-ayuda { font-size: 13.5px; line-height: 1.45; color: var(--suave); }
+.as-filtro { display: flex; gap: 0; border: 1px solid var(--linea-fuerte); border-radius: var(--r2); overflow: hidden; }
+.as-filtro button { flex: 1; min-height: 40px; border: 0; border-left: 1px solid var(--linea-fuerte); background: var(--superficie); color: var(--suave);
+  font: 500 14px var(--f-num); letter-spacing: .02em; font-variant-numeric: tabular-nums; cursor: pointer; touch-action: manipulation; }
+.as-filtro button:first-child { border-left: 0; }
+.as-filtro button[aria-pressed="true"] { background: var(--acento); color: var(--acento-tinta); }
+.as-conf { display: flex; gap: 8px; align-items: flex-start; font-size: 13.5px; line-height: 1.45; padding: 8px 10px; border-radius: var(--r2); }
+.as-conf.ok { background: var(--ok-bg); color: var(--ok); }
+.as-conf.av { background: var(--aviso-bg); color: var(--esquina); }
+.as-conf svg { width: 16px; height: 16px; flex: none; margin-top: 2px; }
+.as-contar { align-self: flex-start; min-height: 42px; }
+
+/* sillas marcadas presentes (solo en el teléfono) */
+.puesto.nombre.presente { background: var(--ok-bg); border-color: var(--ok); box-shadow: inset 0 0 0 2px var(--ok); }
+.puesto.nombre.presente::after { content: ""; position: absolute; top: 2px; right: 2px; width: max(8px, calc(var(--u) * .26)); height: max(8px, calc(var(--u) * .26)); border-radius: 50%;
+  background: var(--ok) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='white' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 8.5l3 3 6-7'/%3E%3C/svg%3E") center / 75% no-repeat; }
+body.tomando .puesto.nombre:not(.presente) { opacity: .78; }
+
+/* modo asistencia: la lista va primero y cada fila es un botón grande */
+body.tomando .lado { order: -1; position: static; max-height: none; }
+body.tomando .leyenda.colores { display: none; }
+body.tomando .lista-ay { overflow: visible; }
+body.tomando .lista-ay th { top: 0; }
+.fila-as td { padding-top: 9px; padding-bottom: 9px; font-size: 15px; vertical-align: middle; touch-action: manipulation; }
+.fila-as td.n { color: var(--suave); font-size: 14px; }
+.fila-as.si td { background: var(--ok-bg); }
+.fila-as.si td:nth-child(3) { color: var(--ok); font-weight: 600; }
+.as-tog { width: 44px; height: 44px; display: inline-grid; place-items: center; border: 1.5px solid var(--linea-fuerte); border-radius: 50%;
+  background: var(--superficie); color: transparent; cursor: pointer; touch-action: manipulation; transition: transform var(--t-press) var(--ease-out); }
+.as-tog svg { width: 20px; height: 20px; }
+.as-tog[aria-pressed="true"] { background: var(--ok); border-color: var(--ok); color: #fff; }
+.as-tog:active { transform: scale(.92); }
+.vacio-as { text-align: center; color: var(--suave); padding: 18px 10px !important; }
+
+/* aviso de conteo al cumplirse el tiempo */
+.dlg-conteo { width: min(420px, calc(100vw - 28px)); border: 0; border-radius: var(--r3); padding: 0; background: var(--superficie); color: var(--tinta);
+  box-shadow: 0 18px 50px rgba(0, 0, 0, .28); }
+.dlg-conteo::backdrop { background: rgba(27, 26, 23, .5); }
+.dlg-c { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 22px 20px 14px; text-align: center; }
+.dlg-c h2 { font-family: var(--f-titulo); font-size: 24px; margin: 2px 0 4px; }
+.dlg-txt { font-size: 15px; color: var(--suave); }
+.dlg-n { font-family: var(--f-num); font-size: 64px; line-height: 1; font-weight: 600; color: var(--acento); font-variant-numeric: tabular-nums; }
+.dlg-acc, .dlg-otro { display: flex; flex-direction: column; gap: 8px; align-self: stretch; margin-top: 12px; }
+.dlg-acc[hidden], .dlg-otro[hidden] { display: none; }
+.dlg-acc .btn, .dlg-otro .btn { min-height: 48px; font-size: 16px; }
+.dlg-otro input { min-height: 52px; text-align: center; font: 600 28px var(--f-num); border: 1px solid var(--linea-fuerte); border-radius: var(--r2); background: var(--superficie); color: var(--tinta); }
+.dlg-otro input:focus-visible { outline: 2px solid var(--foco); outline-offset: 1px; }
+.dlg-nota { font-size: 13px; line-height: 1.45; color: var(--suave); }
+.dlg-luego { margin-top: 8px; min-height: 40px; padding: 6px 14px; font-size: 14px; text-align: center; }
+body.proyectando .asist { display: none; }
+@media print { .asist, .dlg-conteo { display: none !important; } }
+/* marcando: el contador queda fijo arriba mientras se recorre la lista */
+body.tomando .asist { position: sticky; top: 0; z-index: 6; margin: 0; border-radius: 0; border-width: 0 0 1px; box-shadow: 0 6px 16px rgba(27, 26, 23, .08); }
+body.tomando .as-conf, body.tomando .as-contar { display: none; }
+body.tomando .lista-ay th { position: static; }

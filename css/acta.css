@@ -201,3 +201,5 @@ h1, h2, .curso .cab b, .curso .cab span, .barra b, .barra, .pestanas-ay button, 
 .aviso-lista { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; font-size: 14px; line-height: 1.5; margin-bottom: 16px; padding: 12px 14px; }
 .aviso-lista b { width: 100%; }
 .aviso-lista .btn { margin-left: auto; }
+.aviso-lista .aviso-acc { margin-left: auto; display: flex; flex-wrap: wrap; gap: 8px; }
+.aviso-lista .aviso-acc .btn { margin-left: 0; }

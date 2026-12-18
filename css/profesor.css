@@ -145,6 +145,7 @@ td .acc { display: flex; gap: 6px; justify-content: flex-end; flex-wrap: wrap; }
 .chips-par button:active, .filtros button:active, .tog:active { transform: scale(.97); }
 .tog[aria-pressed="true"].ad { background: var(--aviso-bg); border-color: var(--esquina); color: var(--esquina); font-weight: 600; }
 .tog[aria-pressed="true"].ex { background: var(--mal-bg); border-color: var(--mal); color: var(--mal); font-weight: 600; }
+.tog[aria-pressed="true"].mv { background: var(--ok-bg); border-color: var(--ok); color: var(--ok); font-weight: 600; }
 tr.excluido td:first-child { text-decoration: line-through; color: var(--suave); }
 
 /* ---------- resultado ---------- */
@@ -208,3 +209,24 @@ a.btn { text-decoration: none; color: inherit; }
 .descargas { display: inline-flex; align-items: center; gap: 6px; padding-right: 10px; margin-right: 2px; border-right: 1px solid var(--linea); }
 .descargas > span { font-size: 13px; color: var(--suave); margin-right: 2px; }
 .descargas .btn { padding: 6px 12px; }
+
+/* ---------- asistencia (la marcan los ayudantes) ---------- */
+.asis-res { margin-top: 18px; display: flex; flex-direction: column; gap: 14px; }
+.asis-grid { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 18px; align-items: start; }
+@media (max-width: 860px) { .asis-grid { grid-template-columns: minmax(0, 1fr); } }
+.tabla-asis { width: 100%; border-collapse: collapse; }
+.tabla-asis th, .tabla-asis td { padding: 7px 10px; border-bottom: 1px solid var(--linea); text-align: left; font-size: 14px; }
+.tabla-asis .n { text-align: right; font-family: var(--f-num); font-variant-numeric: tabular-nums; }
+.asis-aus summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
+.asis-aus h3 { margin: 12px 0 4px; font-size: 14px; }
+.asis-aus ul { columns: 2 240px; column-gap: 24px; padding-left: 18px; font-size: 14px; line-height: 1.6; }
+.asis-res .ok-t { color: var(--ok); font-weight: 600; }
+
+/* ---------- arrastrar alumnos entre puestos ---------- */
+#lienzoRes .puesto.nombre { touch-action: none; cursor: grab; }
+body.arrastrando, body.arrastrando * { cursor: grabbing !important; user-select: none; }
+#lienzoRes .puesto.origen-arr { opacity: .35; }
+#lienzoRes .puesto.destino { outline: 3px solid var(--foco); outline-offset: 2px; z-index: 4; }
+.fantasma { position: fixed; left: 0; top: 0; z-index: 100; pointer-events: none; padding: 5px 10px; border-radius: var(--r2);
+  background: var(--tinta); color: var(--papel); font-size: 13px; font-weight: 600; white-space: nowrap; box-shadow: 0 8px 22px rgba(0, 0, 0, .22); }
+body.arrastrando #pestRes button[aria-selected="false"] { outline: 1px dashed var(--linea-fuerte); outline-offset: 2px; }
