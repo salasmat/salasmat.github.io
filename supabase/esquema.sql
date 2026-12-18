@@ -49,7 +49,7 @@ create table if not exists public.perfiles (
 create table if not exists public.cursos (
   semestre text not null,
   codigo text not null,
-  cargas int not null default 0,          -- 1 = primera carga, 2 = ya se actualizó una vez
+  cargas int not null default 0,          -- veces que se ha cargado la lista (1 = solo la original)
   actualizado timestamptz not null default now(),
   primary key (semestre, codigo)
 );
@@ -344,50 +344,69 @@ begin
 end; $$;
 
 -- ---------- listas de curso ----------
--- p_alumnos: [{ "nombre": "...", "apellidos": ["..",".."], "rol": "..." o null, "paralelo": "200", "clave": "..." }]
--- La primera carga crea el curso; se permite una sola actualización por
--- semestre (p_forzar = true para corregir un error, solo el administrador).
--- Los alumnos que ya no vienen en la lista quedan inactivos (no se borran:
--- las evaluaciones antiguas siguen mostrando sus nombres).
+-- p_alumnos: [{ "id": "<uuid de un alumno que ya estaba>" o nada, "nombre": "...",
+--   "apellidos": ["..",".."], "rol": "..." o null, "paralelo": "200", "clave": "..." }]
+-- El panel compara la lista nueva con la cargada y manda el id de cada alumno
+-- que ya estaba: así conserva su ficha (y su puesto en las evaluaciones) aunque
+-- cambie de paralelo o se escriba distinto su nombre. Sin id, se busca por clave.
+-- Las listas se pueden actualizar todas las veces que haga falta (retiros,
+-- botón de pánico, cambios de paralelo). Quienes ya no vienen quedan inactivos:
+-- no se borran, para que las evaluaciones antiguas sigan mostrando sus nombres.
+-- p_forzar se mantiene por compatibilidad; ya no se usa.
 create or replace function public.admin_cargar_curso(p_codigo text, p_alumnos jsonb, p_forzar boolean default false)
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare
   v_sem text := (select semestre from public.ajustes where id = 1);
   v_cod text := upper(trim(p_codigo));
-  v_cargas int;
-  v_nuevos int; v_total int; v_bajas int;
+  v_nuevos int; v_total int; v_bajas int; v_cambios int; v_reingresos int;
 begin
   if not public.es_admin() then raise exception 'Solo el administrador puede cargar listas'; end if;
   if v_cod !~ '^[A-Z]{2,4}[0-9]{2,6}$' then raise exception 'Código de curso no válido: %', p_codigo; end if;
   if jsonb_typeof(p_alumnos) <> 'array' or jsonb_array_length(p_alumnos) = 0 then raise exception 'La lista está vacía'; end if;
-  select cargas into v_cargas from public.cursos where semestre = v_sem and codigo = v_cod for update;
-  if v_cargas >= 2 and not p_forzar then
-    raise exception 'La lista de % ya se actualizó una vez este semestre', v_cod;
-  end if;
   insert into public.cursos (semestre, codigo, cargas) values (v_sem, v_cod, 1)
     on conflict (semestre, codigo) do update set cargas = public.cursos.cargas + 1, actualizado = now();
 
   drop table if exists pg_temp._nueva;
   create temp table _nueva on commit drop as
-    select distinct on (x.clave) x.clave, trim(x.nombre) as nombre, coalesce(x.apellidos, '{}') as apellidos,
-           nullif(trim(x.rol), '') as rol, trim(x.paralelo) as paralelo
-    from jsonb_to_recordset(p_alumnos) as x(nombre text, apellidos text[], rol text, paralelo text, clave text)
-    where coalesce(trim(x.nombre), '') <> '' and coalesce(trim(x.paralelo), '') <> '' and coalesce(x.clave, '') <> '';
+    select t.n,
+           (select a.id from public.alumnos a where a.semestre = v_sem and a.curso = v_cod and a.id::text = t.e ->> 'id') as id,
+           coalesce(trim(t.e ->> 'clave'), '') as clave,
+           trim(t.e ->> 'nombre') as nombre,
+           coalesce(array(select jsonb_array_elements_text(case when jsonb_typeof(t.e -> 'apellidos') = 'array' then t.e -> 'apellidos' else '[]'::jsonb end)), '{}') as apellidos,
+           nullif(trim(t.e ->> 'rol'), '') as rol,
+           trim(t.e ->> 'paralelo') as paralelo,
+           false as nuevo
+    from jsonb_array_elements(p_alumnos) with ordinality as t(e, n)
+    where coalesce(trim(t.e ->> 'nombre'), '') <> '' and coalesce(trim(t.e ->> 'paralelo'), '') <> '';
+  if not exists (select 1 from pg_temp._nueva) then raise exception 'La lista no trae alumnos con nombre y paralelo'; end if;
 
-  select count(*) into v_total from pg_temp._nueva;
-  select count(*) into v_nuevos from pg_temp._nueva n where not exists (
-    select 1 from public.alumnos a where a.semestre = v_sem and a.curso = v_cod and a.clave = n.clave);
+  -- Sin id: el alumno con la misma clave (misma forma de reconocerlo que antes).
+  update pg_temp._nueva n set id = a.id from public.alumnos a
+    where n.id is null and n.clave <> '' and a.semestre = v_sem and a.curso = v_cod and a.clave = n.clave;
+  -- Un mismo alumno no puede quedar dos veces: se queda con la primera fila.
+  update pg_temp._nueva n set id = null
+    where n.id is not null and exists (select 1 from pg_temp._nueva m where m.id = n.id and m.n < n.n);
+  update pg_temp._nueva set id = gen_random_uuid(), nuevo = true where id is null;
+  update pg_temp._nueva set clave = 'id:' || id::text where nuevo and clave = '';
+  update pg_temp._nueva n set clave = n.clave || '#' || left(n.id::text, 8)
+    where n.nuevo and (exists (select 1 from public.alumnos a where a.semestre = v_sem and a.curso = v_cod and a.clave = n.clave)
+                       or exists (select 1 from pg_temp._nueva m where m.nuevo and m.clave = n.clave and m.n < n.n));
 
-  insert into public.alumnos (semestre, curso, paralelo, nombre, apellidos, rol, clave, activo)
-    select v_sem, v_cod, n.paralelo, n.nombre, n.apellidos, n.rol, n.clave, true from pg_temp._nueva n
-  on conflict (semestre, curso, clave) do update
-    set paralelo = excluded.paralelo, nombre = excluded.nombre, apellidos = excluded.apellidos, rol = excluded.rol, activo = true;
+  select count(*), count(*) filter (where nuevo) into v_total, v_nuevos from pg_temp._nueva;
+  select count(*) filter (where a.activo and a.paralelo <> n.paralelo), count(*) filter (where not a.activo)
+    into v_cambios, v_reingresos
+    from pg_temp._nueva n join public.alumnos a on a.id = n.id where not n.nuevo;
 
+  insert into public.alumnos (id, semestre, curso, paralelo, nombre, apellidos, rol, clave, activo)
+    select n.id, v_sem, v_cod, n.paralelo, n.nombre, n.apellidos, n.rol, n.clave, true from pg_temp._nueva n where n.nuevo;
+  update public.alumnos a set paralelo = n.paralelo, nombre = n.nombre, apellidos = n.apellidos, rol = coalesce(n.rol, a.rol), activo = true
+    from pg_temp._nueva n where a.id = n.id and not n.nuevo;
   update public.alumnos a set activo = false
-    where a.semestre = v_sem and a.curso = v_cod and a.activo and not exists (select 1 from pg_temp._nueva n where n.clave = a.clave);
+    where a.semestre = v_sem and a.curso = v_cod and a.activo and not exists (select 1 from pg_temp._nueva n where n.id = a.id);
   get diagnostics v_bajas = row_count;
 
-  return jsonb_build_object('curso', v_cod, 'semestre', v_sem, 'total', v_total, 'nuevos', v_nuevos, 'bajas', v_bajas);
+  return jsonb_build_object('curso', v_cod, 'semestre', v_sem, 'total', v_total, 'nuevos', v_nuevos, 'bajas', v_bajas,
+    'cambios', v_cambios, 'reingresos', v_reingresos);
 end; $$;
 
 -- Resumen para el administrador: profesores y cursos.
