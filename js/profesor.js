@@ -65,8 +65,14 @@
     ALUMNOS.sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
     POR_ID = Object.fromEntries(ALUMNOS.map(a => [a.id, a]));
     const ids = new Set(ALUMNOS.map(a => a.id));
+    const antes = EV.adelante.length + EV.excluidos.length;
     EV.adelante = EV.adelante.filter(i => ids.has(i));
     EV.excluidos = EV.excluidos.filter(i => ids.has(i));
+    // Si se fue de la lista un alumno marcado (adelante o aparte), no es un cambio del profesor:
+    // la distribución no se vuelve a sortear sola; se muestra el aviso de lista cambiada.
+    if (EV.firma && EV.adelante.length + EV.excluidos.length !== antes) {
+      try { const f = JSON.parse(EV.firma); f.a = EV.adelante.slice().sort(); f.x = EV.excluidos.slice().sort(); EV.firma = JSON.stringify(f); } catch (e) {}
+    }
   }
 
   async function guardar(silencioso) {
