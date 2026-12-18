@@ -497,6 +497,8 @@ begin
     'actualizado', e.actualizado, 'ahora', v_ahora,
     'salas', (select coalesce(jsonb_agg(jsonb_build_object(
         'codigo', s ->> 'codigo',
+        'presentes', public._presentes(e.id, e.datos, s ->> 'codigo'),
+        'conteo', (select jsonb_build_object('marcados', c.marcados, 'contados', c.contados, 'hora', c.hora) from public.conteos c where c.evaluacion = e.id and c.sala = s ->> 'codigo'),
         'opciones', (select o.o -> 'opciones' from jsonb_array_elements(coalesce(e.datos -> 'salas', '[]'::jsonb)) as o(o) where o.o ->> 'codigo' = s ->> 'codigo' limit 1),
         'puestos', (select coalesce(jsonb_object_agg(p.key, v_por -> p.value), '{}'::jsonb)
                     from jsonb_each_text(s -> 'asignacion') p where v_por ? p.value))
@@ -504,6 +506,103 @@ begin
       from jsonb_array_elements(e.datos -> 'resultado' -> 'salas') with ordinality as t(s, i)),
     'aparte', (select coalesce(jsonb_agg(v_por -> x), '[]'::jsonb)
       from jsonb_array_elements_text(coalesce(e.datos -> 'excluidos', '[]'::jsonb)) as y(x) where v_por ? x));
+end; $$;
+
+
+-- =====================================================================
+-- Asistencia y conteo de certámenes (desde el teléfono del ayudante)
+-- =====================================================================
+-- Se marca por alumno (no por silla): si el profesor cambia a alguien de
+-- puesto, su asistencia lo sigue. Solo se escribe con el código del link y
+-- dentro del mismo horario en que el link está abierto.
+create table if not exists public.asistencia (
+  evaluacion uuid not null references public.evaluaciones (id) on delete cascade,
+  alumno uuid not null,
+  sala text not null,
+  marcado timestamptz not null default now(),
+  primary key (evaluacion, alumno)
+);
+create table if not exists public.conteos (
+  evaluacion uuid not null references public.evaluaciones (id) on delete cascade,
+  sala text not null,
+  marcados int not null,                  -- presentes marcados al confirmar
+  contados int not null,                  -- certámenes que contó el ayudante
+  hora timestamptz not null default now(),
+  primary key (evaluacion, sala)
+);
+alter table public.asistencia enable row level security;
+alter table public.conteos enable row level security;
+revoke all on public.asistencia, public.conteos from anon, authenticated;
+
+-- Evaluación publicada cuyo link está abierto ahora (uso interno).
+create or replace function public._ev_abierta(p_codigo text) returns public.evaluaciones
+language plpgsql stable security definer set search_path = '' as $$
+declare
+  v_cod text := upper(regexp_replace(coalesce(p_codigo, ''), '[^A-Za-z0-9]', '', 'g'));
+  e public.evaluaciones;
+  a public.ajustes;
+begin
+  select * into a from public.ajustes where id = 1;
+  select * into e from public.evaluaciones where codigo = v_cod and estado = 'publicada' and jsonb_typeof(datos -> 'resultado') = 'object';
+  if not found or e.fecha is null or length(v_cod) < 6 then raise exception 'No hay ninguna evaluación publicada con ese código.' using errcode = 'P0002'; end if;
+  if now() >= ((e.fecha + 2)::timestamp) at time zone a.zona
+     or now() < ((e.fecha + coalesce(e.hora_inicio, '00:00'::time))::timestamp at time zone a.zona) - make_interval(mins => a.minutos_antes) then
+    raise exception 'El link no está abierto en este momento.' using errcode = 'P0001';
+  end if;
+  return e;
+end; $$;
+
+-- Puestos (de una sala) cuyos alumnos están marcados presentes (uso interno).
+create or replace function public._presentes(p_ev uuid, p_datos jsonb, p_sala text) returns jsonb
+language sql stable security definer set search_path = '' as $$
+  select coalesce(jsonb_agg(kv.key order by kv.key), '[]'::jsonb)
+  from jsonb_array_elements(p_datos -> 'resultado' -> 'salas') as t(s), jsonb_each_text(t.s -> 'asignacion') as kv(key, value)
+  where t.s ->> 'codigo' = p_sala
+    and exists (select 1 from public.asistencia x where x.evaluacion = p_ev and x.alumno::text = kv.value);
+$$;
+
+create or replace function public.ayudante_marcar(p_codigo text, p_sala text, p_pid text, p_presente boolean) returns jsonb
+language plpgsql volatile security definer set search_path = '' as $$
+declare e public.evaluaciones; v_al text;
+begin
+  e := public._ev_abierta(p_codigo);
+  select t.s -> 'asignacion' ->> p_pid into v_al
+    from jsonb_array_elements(e.datos -> 'resultado' -> 'salas') as t(s) where t.s ->> 'codigo' = p_sala limit 1;
+  if v_al is null then raise exception 'Ese puesto ya no tiene alumno: el profesor cambió la distribución.' using errcode = 'P0001'; end if;
+  if p_presente then
+    insert into public.asistencia (evaluacion, alumno, sala) values (e.id, v_al::uuid, p_sala)
+      on conflict (evaluacion, alumno) do update set sala = excluded.sala, marcado = now();
+  else
+    delete from public.asistencia where evaluacion = e.id and alumno = v_al::uuid;
+  end if;
+  return public._presentes(e.id, e.datos, p_sala);
+end; $$;
+
+create or replace function public.ayudante_confirmar(p_codigo text, p_sala text, p_contados int) returns jsonb
+language plpgsql volatile security definer set search_path = '' as $$
+declare e public.evaluaciones; v_m int; c public.conteos;
+begin
+  e := public._ev_abierta(p_codigo);
+  if p_contados is null or p_contados < 0 or p_contados > 2000 then raise exception 'Cantidad no válida.' using errcode = 'P0001'; end if;
+  if not exists (select 1 from jsonb_array_elements(e.datos -> 'resultado' -> 'salas') as t(s) where t.s ->> 'codigo' = p_sala) then
+    raise exception 'Esa sala no está en la evaluación.' using errcode = 'P0001';
+  end if;
+  v_m := jsonb_array_length(public._presentes(e.id, e.datos, p_sala));
+  insert into public.conteos (evaluacion, sala, marcados, contados) values (e.id, p_sala, v_m, p_contados)
+    on conflict (evaluacion, sala) do update set marcados = excluded.marcados, contados = excluded.contados, hora = now()
+    returning * into c;
+  return jsonb_build_object('marcados', c.marcados, 'contados', c.contados, 'hora', c.hora);
+end; $$;
+
+-- Para el profesor: quiénes estuvieron presentes y qué contó cada sala.
+create or replace function public.asistencia_evaluacion(p_ev uuid) returns jsonb
+language plpgsql stable security definer set search_path = '' as $$
+begin
+  if not public.puede_usar() then raise exception 'Sin permiso.' using errcode = '42501'; end if;
+  return jsonb_build_object(
+    'presentes', (select coalesce(jsonb_agg(x.alumno::text), '[]'::jsonb) from public.asistencia x where x.evaluacion = p_ev),
+    'salas', (select coalesce(jsonb_object_agg(c.sala, jsonb_build_object('marcados', c.marcados, 'contados', c.contados, 'hora', c.hora)), '{}'::jsonb)
+              from public.conteos c where c.evaluacion = p_ev));
 end; $$;
 
 -- =====================================================================
@@ -524,4 +623,8 @@ grant execute on function public.es_admin(), public.puede_usar(), public.mi_perf
   public.admin_resumen(), public.resumen_cursos(), public.historial_repartos(text[], uuid)
   to authenticated;
 revoke all on function public.vista_ayudante(text) from public;
+revoke all on function public._ev_abierta(text), public._presentes(uuid, jsonb, text) from public, anon, authenticated;
+revoke all on function public.asistencia_evaluacion(uuid), public.ayudante_marcar(text, text, text, boolean), public.ayudante_confirmar(text, text, int) from public, anon;
+grant execute on function public.asistencia_evaluacion(uuid) to authenticated;
+grant execute on function public.ayudante_marcar(text, text, text, boolean), public.ayudante_confirmar(text, text, int) to anon, authenticated;
 grant execute on function public.vista_ayudante(text) to anon, authenticated;
