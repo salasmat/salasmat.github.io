@@ -10,7 +10,9 @@
   // Sin código, es la entrada de la plataforma (profesores y administración).
   (function () {
     var c = decodeURIComponent(location.hash.slice(1)).replace(/[^A-Za-z0-9-]/g, '');
-    location.replace(c ? 'ayudante.html#' + c : 'profesor.html');
+    // …/#admin abre la entrada de administración.
+    if (c.toLowerCase() === 'admin') location.replace('profesor.html#admin');
+    else location.replace(c ? 'ayudante.html#' + c : 'profesor.html');
   })();
 </script>
 </head>
