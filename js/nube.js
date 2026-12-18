@@ -34,7 +34,7 @@
   }
 
   class ErrorNube extends Error {
-    constructor(msg, estado) { super(msg); this.estado = estado; }
+    constructor(msg, estado, codigo) { super(msg); this.estado = estado; this.codigo = codigo || ''; }
   }
 
   async function pedir(ruta, opciones) {
@@ -43,7 +43,7 @@
     const texto = await r.text();
     let cuerpo = null;
     if (texto) { try { cuerpo = JSON.parse(texto); } catch (e) { cuerpo = texto; } }
-    if (!r.ok) throw new ErrorNube(mensaje(cuerpo, r.status), r.status);
+    if (!r.ok) throw new ErrorNube(mensaje(cuerpo, r.status), r.status, cuerpo && cuerpo.code);
     return { cuerpo, r };
   }
 

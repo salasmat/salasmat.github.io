@@ -401,7 +401,7 @@
       if (PEND.get(k) && PEND.get(k).n === n) PEND.delete(k);
       if (SIN_RED) { SIN_RED = false; pintarEstado(); }
     } catch (e) {
-      if (e && e.estado >= 400 && e.estado < 500) { PEND.delete(k); toast(e.message || 'No se pudo marcar.'); }
+      if (e && e.estado && (e.estado < 500 || /^P0/.test(e.codigo))) { PEND.delete(k); toast(e.message || 'No se pudo marcar.'); }
       else if (!SIN_RED) { SIN_RED = true; pintarEstado(); toast('Sin conexión: las marcas quedan en este teléfono y se envían al volver la señal.'); }
     }
     pintarAsist();
@@ -500,7 +500,7 @@
       const c = await D.confirmarConteo(CODIGO, sala, cant);
       const a = ASIS.get(sala); if (a) a.conteo = c;
       toast(c.contados === c.marcados ? 'Conteo confirmado: coincide con la asistencia.' : `Conteo guardado: contaste ${c.contados} y hay ${c.marcados} presentes marcados.`);
-    } catch (e) { toast('No se pudo guardar el conteo. Revisa la conexión y vuelve a intentar.'); POSPONER.set(sala, Date.now() + 20000); }
+    } catch (e) { toast(e && e.estado && /^P0/.test(e.codigo) ? e.message : 'No se pudo guardar el conteo. Revisa la conexión y vuelve a intentar.'); POSPONER.set(sala, Date.now() + 20000); }
     pintarAsist();
   }
 
