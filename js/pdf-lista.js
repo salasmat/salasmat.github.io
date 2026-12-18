@@ -1,5 +1,5 @@
 /* =====================================================================
-   Lista de alumnos por sala, en PDF, para el profesor.
+   Lista de alumnos por paralelo, con la sala de cada uno, en PDF.
    Sobria a propósito: tipografía Helvetica, tablas con líneas finas.
    El PDF se arma aquí mismo, sin bibliotecas externas ni internet.
    ===================================================================== */
@@ -75,76 +75,103 @@
 
   // ---------- la lista ----------
   const fechaTxt = f => { if (!f) return ''; const [y, m, d] = f.split('-'); return `${d}-${m}-${y}`; };
-  const porNombre = (a, b) => a.nombre.localeCompare(b.nombre, 'es');
+
+
+  // Agrupa a los alumnos por curso y paralelo, cada uno con la sala donde rinde.
+  // Orden de la lista: por apellido, como las nóminas de los cursos.
+  S.listaPorParalelo = S.listaPorParalelo || function (ev, porId) {
+    const sala = {};
+    ev.resultado.salas.forEach(s => {
+      const n = S.porCodigo && S.porCodigo[s.codigo] ? S.porCodigo[s.codigo].nombre : s.codigo;
+      Object.values(s.asignacion).forEach(id => { sala[id] = 'Sala ' + n; });
+    });
+    (ev.excluidos || []).forEach(id => { if (!sala[id]) sala[id] = 'Otro lugar'; });
+    (ev.resultado.sinPuesto || []).forEach(id => { if (!sala[id]) sala[id] = 'Sin puesto'; });
+    const conApellido = a => {
+      const ap = (a.apellidos || []).join(' ');
+      if (ap && a.nombre.endsWith(ap) && a.nombre.length > ap.length) return ap + ', ' + a.nombre.slice(0, -ap.length).trim();
+      return a.nombre;
+    };
+    const grupos = new Map();
+    Object.keys(sala).forEach(id => {
+      const a = porId[id]; if (!a) return;
+      const k = a.curso + '|' + a.paralelo;
+      if (!grupos.has(k)) grupos.set(k, { curso: a.curso, paralelo: a.paralelo, alumnos: [] });
+      grupos.get(k).alumnos.push({ nombre: conApellido(a), sala: sala[id] });
+    });
+    const lista = [...grupos.values()].sort((x, y) => x.curso.localeCompare(y.curso, 'es') || x.paralelo.localeCompare(y.paralelo, 'es', { numeric: true }));
+    lista.forEach(g => g.alumnos.sort((x, y) => x.nombre.localeCompare(y.nombre, 'es')));
+    // Resumen: cuántos de cada paralelo van a cada sala.
+    const resumen = new Map();
+    lista.forEach(g => g.alumnos.forEach(x => {
+      if (!resumen.has(x.sala)) resumen.set(x.sala, new Map());
+      const r = resumen.get(x.sala), k = g.curso + ' · paralelo ' + g.paralelo;
+      r.set(k, (r.get(k) || 0) + 1);
+    }));
+    const orden = s => (s.startsWith('Sala ') ? 0 : s === 'Otro lugar' ? 1 : 2);
+    const salas = [...resumen.keys()].sort((a, b) => orden(a) - orden(b) || a.localeCompare(b, 'es', { numeric: true }))
+      .map(s => ({ sala: s, grupos: [...resumen.get(s).entries()].map(([g, n]) => ({ grupo: g, n })), total: [...resumen.get(s).values()].reduce((a, b) => a + b, 0) }));
+    return { grupos: lista, salas, unCurso: new Set(lista.map(g => g.curso)).size === 1 };
+  };
 
   /* ev: la evaluación (con resultado); porId: id de alumno -> alumno.
-     Una sección por sala; dentro, un bloque por curso con N°, alumno y paralelo.
+     Una sección por paralelo (cada profesor toma la de su paralelo) con N°,
+     alumno y sala; al final, un resumen de cuántos van a cada sala.
      No lleva el puesto de cada alumno: la ubicación se ve en el link de los ayudantes. */
   S.pdfListas = function (ev, porId) {
     const pdf = new Pdf();
     const M = 48, DER = ANCHO - M, ABAJO = ALTO - 56;
-    const COL = { n: M, nombre: M + 30, par: DER - 92 };
+    const COL = { n: M, nombre: M + 30, sala: DER - 130 };
     const titulo = ev.nombre;
-    let y = 0, salaActual = '';
+    const cuando = `${fechaTxt(ev.fecha)} · ${ev.horaInicio}–${ev.horaTermino}`;
+    const L = S.listaPorParalelo(ev, porId);
+    let y = 0;
 
-    function encabezado(sala, sub) {
+    function encabezado(grande, sub) {
       pdf.pagina();
       pdf.texto(M, 54, 'Departamento de Matemática · Campus Vitacura', 8.5, false, 0.4);
-      pdf.texto(M, 76, recortar(titulo, 15, true, DER - M), 15, true);
-      pdf.texto(M, 94, sub, 10, false, 0.25);
-      pdf.linea(M, 104, DER, 104, 0.8, 0);
-      y = 124;
+      pdf.texto(M, 74, recortar(titulo, 11, false, DER - M), 11, false, 0.25);
+      pdf.texto(M, 98, recortar(grande, 18, true, DER - M), 18, true);
+      pdf.texto(M, 116, sub, 10, false, 0.25);
+      pdf.linea(M, 126, DER, 126, 0.8, 0);
+      y = 146;
     }
-    function cabeceraTabla() {
+    function cabeceraTabla(col3) {
       pdf.texto(COL.n, y, 'N°', 8, true, 0.35);
       pdf.texto(COL.nombre, y, 'ALUMNO', 8, true, 0.35);
-      pdf.texto(COL.par, y, 'PARALELO', 8, true, 0.35);
+      pdf.texto(COL.sala, y, col3, 8, true, 0.35);
       y += 6; pdf.linea(M, y, DER, y, 0.5, 0.55); y += 13;
     }
-    function espacio(alto, sala, sub, curso) {
-      if (y + alto <= ABAJO) return;
-      encabezado(sala, sub + ' · continuación');
-      if (curso) { pdf.texto(M, y, curso + ' (continuación)', 11, true); y += 16; cabeceraTabla(); }
-    }
 
-    ev.resultado.salas.forEach(s => {
-      const nombreSala = S.porCodigo[s.codigo].nombre;
-      const filas = Object.values(s.asignacion).map(aid => ({ a: porId[aid] })).filter(x => x.a);
-      const sub = `Sala ${nombreSala} · ${fechaTxt(ev.fecha)} · ${ev.horaInicio}–${ev.horaTermino} · ${filas.length} alumnos`;
-      salaActual = nombreSala;
-      encabezado(salaActual, sub);
-      const cursos = [...new Set(filas.map(x => x.a.curso))].sort();
-      cursos.forEach((c, ci) => {
-        const lista = filas.filter(x => x.a.curso === c).sort((x, z) => porNombre(x.a, z.a));
-        espacio(60, salaActual, sub);
-        if (ci > 0) y += 10;
-        pdf.texto(M, y, `${c} · ${lista.length} alumno${lista.length === 1 ? '' : 's'}`, 11, true);
-        y += 16; cabeceraTabla();
-        lista.forEach((x, i) => {
-          espacio(16, salaActual, sub, c);
-          pdf.texto(COL.n + 14, y, String(i + 1), 9.5, false, 0.35, 'der');
-          pdf.texto(COL.nombre, y, recortar(x.a.nombre, 10, false, COL.par - COL.nombre - 10), 10);
-          pdf.texto(COL.par, y, String(x.a.paralelo), 10);
-          y += 5; pdf.linea(M, y, DER, y, 0.3, 0.82); y += 11.5;
-        });
-      });
-    });
-
-    // Quienes rinden en otro lugar y quienes quedaron sin puesto.
-    const aparte = (ev.excluidos || []).map(id => porId[id]).filter(Boolean).sort(porNombre);
-    const sinPuesto = (ev.resultado.sinPuesto || []).map(id => porId[id]).filter(Boolean).sort(porNombre);
-    [['Rinden en otro lugar', aparte], ['Sin puesto asignado', sinPuesto]].forEach(([t, lista]) => {
-      if (!lista.length) return;
-      const sub = `${fechaTxt(ev.fecha)} · ${ev.horaInicio}–${ev.horaTermino} · ${lista.length} alumno${lista.length === 1 ? '' : 's'}`;
-      encabezado(t, t + ' · ' + sub);
-      lista.forEach((a, i) => {
-        if (y + 16 > ABAJO) encabezado(t, t + ' · continuación');
+    L.grupos.forEach(g => {
+      const grande = (L.unCurso ? '' : g.curso + ' · ') + 'Paralelo ' + g.paralelo;
+      const sub = `${L.unCurso ? g.curso + ' · ' : ''}${cuando} · ${g.alumnos.length} alumno${g.alumnos.length === 1 ? '' : 's'}`;
+      encabezado(grande, sub); cabeceraTabla('SALA');
+      g.alumnos.forEach((x, i) => {
+        if (y + 16 > ABAJO) { encabezado(grande + ' (continuación)', sub); cabeceraTabla('SALA'); }
         pdf.texto(COL.n + 14, y, String(i + 1), 9.5, false, 0.35, 'der');
-        pdf.texto(COL.nombre, y, recortar(a.nombre, 10, false, COL.par - COL.nombre - 10), 10);
-        pdf.texto(COL.par, y, a.curso + ' · ' + a.paralelo, 10);
+        pdf.texto(COL.nombre, y, recortar(x.nombre, 10, false, COL.sala - COL.nombre - 12), 10);
+        pdf.texto(COL.sala, y, x.sala, 10, x.sala.startsWith('Sala'));
         y += 5; pdf.linea(M, y, DER, y, 0.3, 0.82); y += 11.5;
       });
     });
+
+    // Resumen por sala (sin nombres).
+    if (L.salas.length) {
+      encabezado('Resumen por sala', cuando);
+      L.salas.forEach(s => {
+        if (y + 22 + s.grupos.length * 16 > ABAJO) encabezado('Resumen por sala (continuación)', cuando);
+        pdf.texto(M, y, s.sala, 11.5, true);
+        pdf.texto(DER, y, s.total + ' alumno' + (s.total === 1 ? '' : 's'), 10, false, 0.25, 'der');
+        y += 6; pdf.linea(M, y, DER, y, 0.5, 0.55); y += 14;
+        s.grupos.forEach(g => {
+          pdf.texto(M + 14, y, g.grupo, 10);
+          pdf.texto(DER, y, String(g.n), 10, false, 0, 'der');
+          y += 16;
+        });
+        y += 8;
+      });
+    }
 
     // Pie de página: página n de N.
     pdf.paginas.forEach((ops, i) => {

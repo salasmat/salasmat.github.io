@@ -416,7 +416,16 @@
     const extraDe = c => { const ev = S.evaluar(S.modelo(c), OPC.get(c)); return Object.keys(asignacionDe(c)).filter(pid => !ev.porId[pid].disponible).length; };
     const extras = R.salas.map(s => [s.codigo, extraDe(s.codigo)]).filter(x => x[1]);
     const nExtra = extras.reduce((t, x) => t + x[1], 0);
+    // ¿Cambió la lista del curso después de hacer la distribución (retiros, botón de pánico, alumnos nuevos)?
+    const conPuesto = new Set(R.salas.flatMap(s => Object.values(s.asignacion)).concat(R.sinPuesto || []));
+    const yaNo = [...conPuesto].filter(id => !POR_ID[id]).length;
+    const sinUbicar = ALUMNOS.filter(a => !conPuesto.has(a.id) && !EV.excluidos.includes(a.id)).length;
+    const cambioLista = yaNo || sinUbicar ? `<div class="aviso aviso-lista" role="status"><b>La lista del curso cambió desde que se hizo esta distribución.</b>
+      ${[yaNo && `${yaNo} ${yaNo === 1 ? 'alumno ya no está' : 'alumnos ya no están'} en la lista (su puesto queda vacío)`, sinUbicar && `${sinUbicar} ${sinUbicar === 1 ? 'alumno nuevo no tiene' : 'alumnos nuevos no tienen'} puesto`].filter(Boolean).join(' y ')}.
+      Sortea de nuevo para usar la lista actual${EV.estado === 'publicada' ? ': el código y el link de los ayudantes mostrarán la versión nueva' : ''}.
+      <button type="button" class="btn" id="btnListaNueva">Sortear con la lista actual</button></div>` : '';
     $('#paso').innerHTML = `
+      ${cambioLista}
       ${EV.estado === 'publicada' ? `<div class="publicado">
         <b>Publicada</b>
         <div class="pub-fila"><span class="rotulo">Código</span><code class="pub-codigo">${esc(codigo)}</code>
@@ -483,13 +492,14 @@
       SEL = null; await sortear(semillaNueva()); pintarResultado(); toast('Nuevo sorteo listo.');
     };
     $('#btnGuardar').onclick = () => guardar(false);
+    if ($('#btnListaNueva')) $('#btnListaNueva').onclick = () => $('#btnResortear').click();
     $('#btnPdf').onclick = () => {
       S.descargarPdf(S.pdfListas(EV, POR_ID), `Lista ${EV.nombre} ${EV.fecha}`);
-      toast('Lista descargada: una sección por sala, con cada curso por separado.');
+      toast('Lista descargada: una página por paralelo, con la sala de cada alumno.');
     };
     $('#btnExcel').onclick = () => {
       S.descargarExcel(S.excelListas(EV, POR_ID), `Lista ${EV.nombre} ${EV.fecha}`);
-      toast('Lista descargada en Excel: una hoja por sala.');
+      toast('Lista descargada en Excel: una hoja por paralelo, con la sala de cada alumno.');
     };
     $('#btnPublicar').onclick = async () => {
       volcarOpc();

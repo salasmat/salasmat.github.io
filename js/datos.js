@@ -187,20 +187,31 @@
         const a = leerAdmin(); a.profesores = a.profesores.filter(p => p.usuario !== usuario); escribirAdmin(a);
         return { evaluaciones: 0 };
       },
-      async cargarCurso(codigo, lista, forzar) {
+      async alumnosCurso(semestre, codigo) {
+        const c = leerAdmin().cursos[String(codigo).toUpperCase()];
+        return c ? c.alumnos.map(x => Object.assign({}, x, { id: 'c:' + codigo + ':' + x.clave })) : [];
+      },
+      async cargarCurso(codigo, lista) {
         const a = leerAdmin(); codigo = String(codigo).trim().toUpperCase();
         const prev = a.cursos[codigo];
-        if (prev && prev.cargas >= 2 && !forzar) throw new Error('La lista de ' + codigo + ' ya se actualizó una vez este semestre');
         const antes = new Map((prev ? prev.alumnos : []).map(x => [x.clave, x]));
-        const nuevas = new Map(lista.map(x => [x.clave, x]));
-        let nuevos = 0, bajas = 0;
-        nuevas.forEach((x, k) => { if (!antes.has(k)) nuevos++; });
-        antes.forEach((x, k) => { if (x.activo && !nuevas.has(k)) bajas++; });
-        const alumnosC = [...nuevas.values()].map(x => Object.assign({}, x, { activo: true }))
-          .concat([...antes.values()].filter(x => !nuevas.has(x.clave)).map(x => Object.assign({}, x, { activo: false })));
-        a.cursos[codigo] = { cargas: (prev ? prev.cargas : 0) + 1, actualizado: new Date().toISOString(), alumnos: alumnosC };
+        const usadas = new Set();
+        let nuevos = 0, cambios = 0, reingresos = 0;
+        const activos = lista.map(x => {
+          // El id de prueba es «c:CURSO:clave»: un alumno que ya estaba conserva su clave.
+          const previa = x.id && String(x.id).startsWith('c:' + codigo + ':') ? String(x.id).slice(codigo.length + 3) : null;
+          const ant = previa && antes.get(previa);
+          if (ant) { usadas.add(previa); if (!ant.activo) reingresos++; else if (ant.paralelo !== x.paralelo) cambios++; }
+          else nuevos++;
+          const r = { nombre: x.nombre, apellidos: x.apellidos, rol: x.rol, paralelo: x.paralelo, clave: ant ? previa : x.clave, activo: true };
+          return r;
+        });
+        let bajas = 0;
+        const resto = [...antes.values()].filter(x => !usadas.has(x.clave) && !activos.some(y => y.clave === x.clave))
+          .map(x => { if (x.activo) bajas++; return Object.assign({}, x, { activo: false }); });
+        a.cursos[codigo] = { cargas: (prev ? prev.cargas : 0) + 1, actualizado: new Date().toISOString(), alumnos: activos.concat(resto) };
         escribirAdmin(a);
-        return { curso: codigo, semestre: a.semestre, total: nuevas.size, nuevos, bajas };
+        return { curso: codigo, semestre: a.semestre, total: activos.length, nuevos, bajas, cambios, reingresos };
       }
     },
 

@@ -46,33 +46,96 @@
   // =====================================================================
   // Listas de curso
   // =====================================================================
-  async function leerArchivos(archivos) {
-    for (const f of archivos) {
-      const item = { archivo: f.name, curso: '', r: null, error: '', forzar: false };
-      try {
-        item.r = S.Importar.interpretar(await S.leerPlanilla(f), f.name);
-        item.curso = item.r.curso || '';
-      } catch (e) { item.error = e.message; }
-      REV = REV.filter(x => x.archivo !== f.name);
+  async function agregarListas(listas, origen) {
+    REV = REV.filter(x => x.origen !== origen);
+    for (const r of listas) {
+      const item = { origen, archivo: origen, curso: r.curso || '', r, error: '', soloPar: true, parTodos: '', cmp: null, cargando: false };
       REV.push(item);
     }
     pintarRevision();
+    await Promise.all(REV.filter(x => x.origen === origen).map(prepararComparacion));
+  }
+  async function leerArchivos(archivos) {
+    for (const f of archivos) {
+      try { await agregarListas(S.Importar.interpretarLibro(await S.leerPlanilla(f), f.name), f.name); }
+      catch (e) { REV = REV.filter(x => x.origen !== f.name); REV.push({ origen: f.name, archivo: f.name, error: e.message }); pintarRevision(); }
+    }
   }
   $('#archivos').addEventListener('change', e => { leerArchivos([...e.target.files]); e.target.value = ''; });
   zonaSoltar($('#soltar'), leerArchivos);
+  let nPegado = 0;
+  $('#btnLeerPegado').addEventListener('click', async () => {
+    const txt = $('#textoLista').value;
+    if (!txt.trim()) { $('#textoLista').focus(); return; }
+    const cursoEscrito = $('#cursoPegado').value.toUpperCase().replace(/[^A-Z0-9]/g, '');
+    try {
+      const listas = S.Importar.interpretarLibro(S.Importar.desdeTexto(txt), cursoEscrito);
+      listas.forEach(l => { if (l.origenCurso === 'archivo') l.origenCurso = 'escrito'; });
+      await agregarListas(listas, 'Lista pegada ' + (++nPegado));
+      $('#textoLista').value = ''; $('#cursoPegado').value = '';
+    } catch (e) { toast(e.message); }
+  });
+
+  const RE_CURSO_OK = c => RE_CURSO.test(c);
+  // Compara con la lista que ya está cargada (si el curso existe este semestre).
+  async function prepararComparacion(it) {
+    if (it.error || !it.r) return;
+    it.cmp = null;
+    const existe = RE_CURSO_OK(it.curso) && RES.cursos.some(c => c.codigo === it.curso);
+    if (!existe) { pintarRevision(); return; }
+    it.cargando = true; pintarRevision();
+    try {
+      const ex = await A.alumnosCurso(RES.semestre, it.curso);
+      it.existentes = ex;
+      recomparar(it);
+    } catch (e) { it.errCmp = e.message; }
+    it.cargando = false; pintarRevision();
+  }
+  const alumnosDe = it => it.r.alumnos.map(a => a.paralelo ? a : Object.assign({}, a, { paralelo: it.parTodos }));
+  function recomparar(it) {
+    if (!it.existentes) return;
+    const parsNuevos = [...new Set(alumnosDe(it).map(a => a.paralelo).filter(Boolean))];
+    const parsAntes = [...new Set(it.existentes.filter(e => e.activo).map(e => e.paralelo))];
+    it.parcial = parsAntes.some(p => !parsNuevos.includes(p)) ? { trae: parsNuevos.sort(ordenPar), faltan: parsAntes.filter(p => !parsNuevos.includes(p)).sort(ordenPar) } : null;
+    it.cmp = S.Importar.comparar(it.existentes, alumnosDe(it), it.parcial && it.soloPar ? parsNuevos : null);
+  }
 
   function estadoCurso(codigo) {
     const c = RES.cursos.find(x => x.codigo === codigo);
-    if (!c) return { tipo: 'nuevo', txt: 'Curso nuevo' };
-    if (c.cargas < 2) return { tipo: 'act', txt: `Actualiza la lista cargada el ${fechaHora(c.actualizado).slice(0, 10)} (única actualización)` };
-    return { tipo: 'tope', txt: 'Esta lista ya se actualizó una vez este semestre' };
+    if (!c) return { tipo: 'nuevo', txt: 'Curso nuevo este semestre' };
+    return { tipo: 'act', txt: `Actualiza la lista cargada el ${fechaHora(c.actualizado)}` };
   }
 
   function listo(item) {
-    if (item.error || !item.r) return false;
-    if (!RE_CURSO.test(item.curso)) return false;
-    if (estadoCurso(item.curso).tipo === 'tope' && !item.forzar) return false;
+    if (item.error || !item.r || item.cargando) return false;
+    if (!RE_CURSO_OK(item.curso)) return false;
+    if (item.r.sinParalelo && !/^\d{1,3}$/.test(item.parTodos)) return false;
+    if (estadoCurso(item.curso).tipo === 'act' && !item.cmp) return false;
     return REV.filter(x => x.curso === item.curso && !x.error).length === 1;
+  }
+
+  const nombres = (l, f) => l.map(f || (x => x.nombre)).sort((a, b) => a.localeCompare(b, 'es'));
+  function bloqueCambios(it) {
+    if (it.cargando) return '<p class="rev-est act">Comparando con la lista cargada…</p>';
+    if (it.errCmp) return `<p class="rev-est tope">No se pudo comparar con la lista cargada: ${esc(it.errCmp)}</p>`;
+    const c = it.cmp; if (!c) return '';
+    const activosAntes = it.existentes.filter(e => e.activo).length;
+    const lista = (t, xs, cls) => xs.length ? `<details class="rev-det"><summary class="${cls || ''}">${t}</summary><ul class="rev-nombres">${xs.map(x => `<li>${esc(x)}</li>`).join('')}</ul></details>` : '';
+    const nada = !c.nuevos.length && !c.bajas.length && !c.cambios.length && !c.reingresos.length;
+    const muchas = c.bajas.length > Math.max(5, activosAntes * 0.3);
+    return `<div class="rev-cmp">
+      <p class="rev-cmp-t">${nada ? 'Es igual a la lista cargada: no cambia nada.' :
+        [c.nuevos.length && `<b class="ok-t">${c.nuevos.length}</b> ${c.nuevos.length === 1 ? 'nuevo' : 'nuevos'}`, c.bajas.length && `<b class="mal-t">${c.bajas.length}</b> ya no ${c.bajas.length === 1 ? 'está' : 'están'}`,
+         c.cambios.length && `<b>${c.cambios.length}</b> ${c.cambios.length === 1 ? 'cambia' : 'cambian'} de paralelo`, c.reingresos.length && `<b>${c.reingresos.length}</b> ${c.reingresos.length === 1 ? 'vuelve' : 'vuelven'}`,
+         `${c.iguales} sin cambios`].filter(Boolean).join(' · ')}</p>
+      ${it.parcial ? `<label class="check rev-forzar"><input type="checkbox" data-solopar="${REV.indexOf(it)}"${it.soloPar ? ' checked' : ''}>
+        Este archivo trae solo ${it.parcial.trae.length === 1 ? 'el paralelo' : 'los paralelos'} ${esc(it.parcial.trae.join(', '))}: actualizar solo ${it.parcial.trae.length === 1 ? 'ese' : 'esos'} y dejar como están ${it.parcial.faltan.length === 1 ? 'el' : 'los'} ${esc(it.parcial.faltan.join(', '))}</label>` : ''}
+      ${muchas ? `<p class="rev-est tope">Ojo: ${c.bajas.length} de ${activosAntes} alumnos dejarían de estar en la lista. Revisa que sea el archivo correcto y que traiga todos los paralelos.</p>` : ''}
+      ${lista(`Nuevos (${c.nuevos.length})`, nombres(c.nuevos, x => `${x.nombre} · par. ${x.paralelo}`))}
+      ${lista(`Ya no están (${c.bajas.length})`, nombres(c.bajas, x => `${x.nombre} · par. ${x.paralelo}`))}
+      ${lista(`Cambian de paralelo (${c.cambios.length})`, nombres(c.cambios, x => `${x.nombre} · ${x.de} → ${x.a}`))}
+      ${lista(`Vuelven a la lista (${c.reingresos.length})`, nombres(c.reingresos, x => `${x.nombre} · par. ${x.paralelo}`))}
+    </div>`;
   }
 
   function pintarRevision() {
@@ -80,32 +143,38 @@
     if (!REV.length) { caja.innerHTML = ''; return; }
     const tarjeta = (it, i) => {
       if (it.error) return `<article class="rev rev-error"><header><b class="mono">${esc(it.archivo)}</b><button type="button" class="btn fantasma" data-quitar="${i}">Quitar</button></header><p class="rev-msg">${esc(it.error)}</p></article>`;
-      const r = it.r, est = RE_CURSO.test(it.curso) ? estadoCurso(it.curso) : null;
+      const r = it.r, est = RE_CURSO_OK(it.curso) ? estadoCurso(it.curso) : null;
       const dup = REV.filter(x => x.curso === it.curso && !x.error).length > 1;
       const pars = Object.keys(r.paralelos).sort(ordenPar);
-      const muestra = r.alumnos.slice(0, 200);
+      const muestra = r.alumnos.slice(0, 300);
+      const origen = { archivo: 'curso tomado del nombre del archivo', 'título': 'curso tomado del título de la planilla', hoja: 'curso tomado del nombre de la hoja', columna: 'curso tomado de la columna de cursos', escrito: 'curso escrito junto a la lista' }[r.origenCurso];
       return `<article class="rev${listo(it) ? '' : ' rev-pend'}">
         <header>
           <div class="rev-curso">
             <label for="cur${i}">Curso</label>
             <input id="cur${i}" data-curso="${i}" value="${esc(it.curso)}" placeholder="MAT021" maxlength="10" spellcheck="false" autocomplete="off">
           </div>
-          <div class="rev-arch"><span class="mono">${esc(it.archivo)}</span><span>${r.origenCurso === 'archivo' ? 'curso tomado del nombre del archivo' : r.origenCurso ? 'curso tomado del título de la planilla' : '<b class="mal-t">no se encontró el curso: escríbelo</b>'}</span></div>
+          ${r.sinParalelo ? `<div class="rev-curso">
+            <label for="par${i}">Paralelo</label>
+            <input id="par${i}" data-partodos="${i}" value="${esc(it.parTodos)}" placeholder="200" maxlength="3" inputmode="numeric" autocomplete="off">
+          </div>` : ''}
+          <div class="rev-arch"><span class="mono">${esc(it.archivo)}</span><span>${origen ? esc(origen) : '<b class="mal-t">no se encontró el curso: escríbelo</b>'}</span>
+            ${r.sinParalelo ? `<span><b class="mal-t">${r.sinParalelo === r.alumnos.length ? 'no se encontró el paralelo: escríbelo' : r.sinParalelo + ' alumnos sin paralelo: escribe cuál es'}</b></span>` : ''}</div>
           <button type="button" class="btn fantasma" data-quitar="${i}">Quitar</button>
         </header>
         <div class="rev-datos">
           <div class="rev-total"><b>${r.alumnos.length}</b> alumnos</div>
           <div class="rev-pars">${pars.map(p => `<span class="chip-par"><span>Par. ${esc(p)}</span><b>${r.paralelos[p]}</b></span>`).join('')}</div>
         </div>
-        <p class="rev-col">Columnas: ${esc(r.columnas)}</p>
+        <p class="rev-col">Columnas usadas: ${esc(r.columnas)}. Lo demás se ignora.</p>
         ${est ? `<p class="rev-est ${est.tipo}">${esc(est.txt)}</p>` : ''}
-        ${est && est.tipo === 'tope' ? `<label class="check rev-forzar"><input type="checkbox" data-forzar="${i}"${it.forzar ? ' checked' : ''}> Reemplazarla igual (solo para corregir un error)</label>` : ''}
-        ${dup ? '<p class="rev-est tope">Hay dos archivos para este curso: quita uno.</p>' : ''}
+        ${bloqueCambios(it)}
+        ${dup ? '<p class="rev-est tope">Hay dos listas para este curso: quita una.</p>' : ''}
         ${r.avisos.length ? `<ul class="rev-avisos">${r.avisos.map(a => `<li>${esc(a)}</li>`).join('')}</ul>` : ''}
-        ${r.ignoradas.length ? `<details class="rev-det"><summary>${r.ignoradas.length} filas no se usaron</summary><ul>${r.ignoradas.slice(0, 50).map(x => `<li>Fila ${x.fila}: ${esc(x.motivo)}</li>`).join('')}</ul></details>` : ''}
+        ${r.ignoradas.length ? `<details class="rev-det"><summary>${r.ignoradas.length} ${r.ignoradas.length === 1 ? 'fila no se usó' : 'filas no se usaron'}</summary><ul>${r.ignoradas.slice(0, 50).map(x => `<li>${x.hoja ? 'Hoja «' + esc(x.hoja) + '», fila ' : 'Fila '}${x.fila}: ${esc(x.motivo)}</li>`).join('')}</ul></details>` : ''}
         <details class="rev-det"><summary>Ver los alumnos</summary>
           <table class="rev-tabla"><thead><tr><th>Nombre</th><th>Apellidos</th><th>Rol</th><th>Paralelo</th></tr></thead>
-          <tbody>${muestra.map(a => `<tr><td>${esc(a.nombre)}</td><td>${esc(a.apellidos.join(' · '))}</td><td class="mono">${esc(a.rol || '—')}</td><td class="n">${esc(a.paralelo)}</td></tr>`).join('')}</tbody></table>
+          <tbody>${muestra.map(a => `<tr><td>${esc(a.nombre)}</td><td>${esc(a.apellidos.join(' · '))}</td><td class="mono">${esc(a.rol || '—')}</td><td class="n">${esc(a.paralelo || it.parTodos || '—')}</td></tr>`).join('')}</tbody></table>
           ${r.alumnos.length > muestra.length ? `<p class="rev-col">… y ${r.alumnos.length - muestra.length} más.</p>` : ''}
         </details>
       </article>`;
@@ -119,10 +188,18 @@
       </div>`;
     caja.querySelectorAll('[data-quitar]').forEach(b => b.onclick = () => { REV.splice(+b.dataset.quitar, 1); pintarRevision(); });
     caja.querySelectorAll('[data-curso]').forEach(inp => inp.onchange = () => {
-      REV[+inp.dataset.curso].curso = inp.value.toUpperCase().replace(/[^A-Z0-9]/g, '');
-      pintarRevision();
+      const it = REV[+inp.dataset.curso];
+      it.curso = inp.value.toUpperCase().replace(/[^A-Z0-9]/g, '');
+      it.existentes = null; it.errCmp = '';
+      prepararComparacion(it);
     });
-    caja.querySelectorAll('[data-forzar]').forEach(c => c.onchange = () => { REV[+c.dataset.forzar].forzar = c.checked; pintarRevision(); });
+    caja.querySelectorAll('[data-partodos]').forEach(inp => inp.onchange = () => {
+      const it = REV[+inp.dataset.partodos];
+      it.parTodos = String(+inp.value.replace(/\D/g, '') || '') ;
+      if (it.parTodos === '0') it.parTodos = '';
+      recomparar(it); pintarRevision();
+    });
+    caja.querySelectorAll('[data-solopar]').forEach(c => c.onchange = () => { const it = REV[+c.dataset.solopar]; it.soloPar = c.checked; recomparar(it); pintarRevision(); });
     $('#btnLimpiar').onclick = () => { REV = []; pintarRevision(); };
     $('#btnCargar').onclick = cargar;
   }
@@ -134,25 +211,29 @@
     for (let k = 0; k < items.length; k++) {
       const it = items[k];
       b.textContent = `Cargando ${k + 1} de ${items.length}…`;
-      const forzar = estadoCurso(it.curso).tipo === 'tope' && it.forzar;
       try {
-        const r = await A.cargarCurso(it.curso, it.r.alumnos, forzar);
-        hechos.push(r);
+        const envio = it.cmp ? it.cmp.envio : alumnosDe(it);
+        hechos.push(await A.cargarCurso(it.curso, envio));
         REV = REV.filter(x => x !== it);
       } catch (e) { errores.push(`${it.curso}: ${e.message}`); }
     }
     await recargar();
-    const msg = hechos.map(r => `${r.curso}: ${r.total} alumnos${r.nuevos !== r.total ? ` (${r.nuevos} nuevos, ${r.bajas} ya no están)` : ''}`).join(' · ');
+    const msg = hechos.map(r => {
+      const pl = (n, uno, varios) => `${n} ${n === 1 ? uno : varios}`;
+      const det = [r.nuevos && r.nuevos !== r.total && pl(r.nuevos, 'nuevo', 'nuevos'), r.bajas && pl(r.bajas, 'ya no está', 'ya no están'), r.cambios && pl(r.cambios, 'cambia de paralelo', 'cambian de paralelo'), r.reingresos && pl(r.reingresos, 'vuelve', 'vuelven')].filter(Boolean);
+      return `${r.curso}: ${r.total} alumnos${det.length ? ' (' + det.join(', ') + ')' : ''}`;
+    }).join(' · ');
     toast((hechos.length ? 'Cargado. ' + msg : '') + (errores.length ? (hechos.length ? ' — ' : '') + 'No se pudo: ' + errores.join(' · ') : ''));
   }
 
   function pintarCursos() {
     const c = RES.cursos;
+    const veces = n => n <= 1 ? '<span class="estado">Original</span>' : `<span class="estado pub">Actualizada${n > 2 ? ' ' + (n - 1) + ' veces' : ''}</span>`;
     $('#tablaCursos').innerHTML = c.length ? `<table class="adm-tabla">
       <thead><tr><th>Curso</th><th class="n">Alumnos</th><th>Paralelos</th><th>Lista</th><th>Última carga</th></tr></thead>
       <tbody>${c.map(x => `<tr><td><b class="mono">${esc(x.codigo)}</b></td><td class="n">${x.alumnos}</td>
         <td><div class="rev-pars">${Object.keys(x.paralelos || {}).sort(ordenPar).map(p => `<span class="chip-par"><span>${esc(p)}</span><b>${x.paralelos[p]}</b></span>`).join('')}</div></td>
-        <td>${x.cargas >= 2 ? '<span class="estado pub">Actualizada</span>' : '<span class="estado">Original</span>'}</td>
+        <td>${veces(x.cargas)}</td>
         <td class="nw">${fechaHora(x.actualizado)}</td></tr>`).join('')}</tbody></table>`
       : `<div class="vacio"><p><b>Todavía no hay listas este semestre.</b></p><p>Carga los Excel de los cursos arriba.</p></div>`;
   }
@@ -194,9 +275,11 @@
   $('#archivoProf').addEventListener('change', e => { if (e.target.files.length) leerProfes([...e.target.files]); e.target.value = ''; });
   zonaSoltar($('#soltarProf'), leerProfes);
   $('#btnLeerTexto').addEventListener('click', () => {
-    const lineas = $('#textoProf').value.split(/\n+/).map(l => l.trim()).filter(Boolean);
-    if (!lineas.length) { $('#textoProf').focus(); return; }
-    revisarProfes(lineas.map(l => S.Importar.separarNombre(l)));
+    const txt = $('#textoProf').value;
+    if (!txt.trim()) { $('#textoProf').focus(); return; }
+    const lista = S.Importar.personasTexto(txt);
+    if (!lista.length) { toast('No se encontraron nombres en el texto.'); return; }
+    revisarProfes(lista);
   });
 
   function pintarRevProf() {

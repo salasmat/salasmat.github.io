@@ -124,7 +124,10 @@
       semestres: () => N.rpc('admin_semestres'),
       eliminarSemestre: s => N.rpc('admin_eliminar_semestre', { p_semestre: s }),
       eliminarCuenta: u => N.rpc('admin_eliminar_cuenta', { p_usuario: u }),
-      cargarCurso: (codigo, alumnos, forzar) => N.rpc('admin_cargar_curso', { p_codigo: codigo, p_alumnos: alumnos, p_forzar: !!forzar })
+      // Todos los alumnos del curso (también los dados de baja), para comparar con una lista nueva.
+      alumnosCurso: (semestre, codigo) => N.leer('alumnos', 'select=id,nombre,apellidos,rol,paralelo,clave,activo&semestre=eq.' +
+        encodeURIComponent(semestre) + '&curso=eq.' + encodeURIComponent(codigo)),
+      cargarCurso: (codigo, alumnos) => N.rpc('admin_cargar_curso', { p_codigo: codigo, p_alumnos: alumnos })
     },
 
     // Link del ayudante: no usa sesión; el servidor aplica el horario.

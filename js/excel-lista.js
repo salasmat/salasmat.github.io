@@ -1,7 +1,7 @@
 /* =====================================================================
    Lista del curso en Excel (.xlsx), con el mismo contenido que el PDF:
-   una hoja por sala con N°, alumno, curso y paralelo (sin el puesto),
-   más las hojas «Otro lugar» y «Sin puesto» si corresponde.
+   una hoja por paralelo con N°, alumno y sala (sin el puesto), y una hoja
+   con el resumen por sala.
    Escrito sin librerías: un .xlsx es un zip con unos pocos XML.
    ===================================================================== */
 (function () {
@@ -59,9 +59,44 @@
 </styleSheet>`;
 
   const fechaTxt = f => { if (!f) return ''; const [y, m, d] = f.split('-'); return `${d}-${m}-${y}`; };
-  const porNombre = (a, b) => a.nombre.localeCompare(b.nombre, 'es');
-  const n = k => k + (k === 1 ? " alumno" : " alumnos");
-  const ordenCurso = (a, b) => a.curso.localeCompare(b.curso, 'es') || porNombre(a, b);
+  const n = k => k + (k === 1 ? ' alumno' : ' alumnos');
+
+  // Agrupa a los alumnos por curso y paralelo, cada uno con la sala donde rinde.
+  // Orden de la lista: por apellido, como las nóminas de los cursos.
+  S.listaPorParalelo = S.listaPorParalelo || function (ev, porId) {
+    const sala = {};
+    ev.resultado.salas.forEach(s => {
+      const n = S.porCodigo && S.porCodigo[s.codigo] ? S.porCodigo[s.codigo].nombre : s.codigo;
+      Object.values(s.asignacion).forEach(id => { sala[id] = 'Sala ' + n; });
+    });
+    (ev.excluidos || []).forEach(id => { if (!sala[id]) sala[id] = 'Otro lugar'; });
+    (ev.resultado.sinPuesto || []).forEach(id => { if (!sala[id]) sala[id] = 'Sin puesto'; });
+    const conApellido = a => {
+      const ap = (a.apellidos || []).join(' ');
+      if (ap && a.nombre.endsWith(ap) && a.nombre.length > ap.length) return ap + ', ' + a.nombre.slice(0, -ap.length).trim();
+      return a.nombre;
+    };
+    const grupos = new Map();
+    Object.keys(sala).forEach(id => {
+      const a = porId[id]; if (!a) return;
+      const k = a.curso + '|' + a.paralelo;
+      if (!grupos.has(k)) grupos.set(k, { curso: a.curso, paralelo: a.paralelo, alumnos: [] });
+      grupos.get(k).alumnos.push({ nombre: conApellido(a), sala: sala[id] });
+    });
+    const lista = [...grupos.values()].sort((x, y) => x.curso.localeCompare(y.curso, 'es') || x.paralelo.localeCompare(y.paralelo, 'es', { numeric: true }));
+    lista.forEach(g => g.alumnos.sort((x, y) => x.nombre.localeCompare(y.nombre, 'es')));
+    // Resumen: cuántos de cada paralelo van a cada sala.
+    const resumen = new Map();
+    lista.forEach(g => g.alumnos.forEach(x => {
+      if (!resumen.has(x.sala)) resumen.set(x.sala, new Map());
+      const r = resumen.get(x.sala), k = g.curso + ' · paralelo ' + g.paralelo;
+      r.set(k, (r.get(k) || 0) + 1);
+    }));
+    const orden = s => (s.startsWith('Sala ') ? 0 : s === 'Otro lugar' ? 1 : 2);
+    const salas = [...resumen.keys()].sort((a, b) => orden(a) - orden(b) || a.localeCompare(b, 'es', { numeric: true }))
+      .map(s => ({ sala: s, grupos: [...resumen.get(s).entries()].map(([g, n]) => ({ grupo: g, n })), total: [...resumen.get(s).values()].reduce((a, b) => a + b, 0) }));
+    return { grupos: lista, salas, unCurso: new Set(lista.map(g => g.curso)).size === 1 };
+  };
 
   function nombreHoja(t, usados) {
     let n = String(t).replace(/[\[\]:*?/\\]/g, '-').slice(0, 31) || 'Hoja';
@@ -74,20 +109,18 @@
   S.excelListas = function (ev, porId) {
     const hojas = [], usados = new Set();
     const cuando = `${fechaTxt(ev.fecha)} · ${ev.horaInicio}–${ev.horaTermino}`;
-    const agregar = (titulo, sub, alumnos) => {
-      const filas = [[[ev.nombre, 1]], [[sub, 3]], null, [['N°', 2], ['Alumno', 2], ['Curso', 2], ['Paralelo', 2]]];
-      alumnos.forEach((a, i) => filas.push([i + 1, a.nombre, a.curso, /^\d+$/.test(a.paralelo) ? +a.paralelo : a.paralelo]));
-      hojas.push([nombreHoja(titulo, usados), hoja(filas, [6, 44, 12, 10])]);
-    };
-    ev.resultado.salas.forEach(s => {
-      const sala = S.porCodigo[s.codigo] ? S.porCodigo[s.codigo].nombre : s.codigo;
-      const al = Object.values(s.asignacion).map(id => porId[id]).filter(Boolean).sort(ordenCurso);
-      agregar('Sala ' + sala, `Sala ${sala} · ${cuando} · ${n(al.length)}`, al);
+    const L = S.listaPorParalelo(ev, porId);
+    L.grupos.forEach(g => {
+      const nombre = (L.unCurso ? '' : g.curso + ' ') + 'Paralelo ' + g.paralelo;
+      const filas = [[[ev.nombre, 1]], [[`${g.curso} · Paralelo ${g.paralelo} · ${cuando} · ${n(g.alumnos.length)}`, 3]], null, [['N°', 2], ['Alumno', 2], ['Sala', 2]]];
+      g.alumnos.forEach((x, i) => filas.push([i + 1, x.nombre, x.sala]));
+      hojas.push([nombreHoja((L.unCurso ? '' : g.curso + ' ') + 'P' + g.paralelo, usados), hoja(filas, [6, 46, 16])]);
     });
-    const aparte = (ev.excluidos || []).map(id => porId[id]).filter(Boolean).sort(porNombre);
-    const sinPuesto = (ev.resultado.sinPuesto || []).map(id => porId[id]).filter(Boolean).sort(porNombre);
-    if (aparte.length) agregar('Otro lugar', `Rinden en otro lugar · ${cuando} · ${n(aparte.length)}`, aparte);
-    if (sinPuesto.length) agregar('Sin puesto', `Sin puesto asignado · ${cuando} · ${n(sinPuesto.length)}`, sinPuesto);
+    if (L.salas.length) {
+      const filas = [[[ev.nombre, 1]], [['Resumen por sala · ' + cuando, 3]], null, [['Sala', 2], ['Curso y paralelo', 2], ['Alumnos', 2]]];
+      L.salas.forEach(s => s.grupos.forEach(g => filas.push([s.sala, g.grupo, g.n])));
+      hojas.push([nombreHoja('Resumen por sala', usados), hoja(filas, [16, 30, 10])]);
+    }
 
     const archivos = [
       ['[Content_Types].xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>

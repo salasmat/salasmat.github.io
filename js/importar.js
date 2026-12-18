@@ -1,16 +1,28 @@
 /* =====================================================================
-   Interpreta una lista de curso leída de Excel, venga como venga.
-   S.Importar.interpretar(hojas, nombreArchivo) →
-     { curso, origenCurso, hoja, alumnos: [{ nombre, apellidos, rol, paralelo, clave }],
-       avisos: [texto], ignoradas: [{ fila, motivo }], columnas: texto }
+   Interpreta listas de curso y de profesores, vengan como vengan.
 
-   Acepta, entre otras:
-   · una columna «Nombre y Apellido» o columnas separadas (nombres,
-     apellido paterno, materno), con o sin títulos;
-   · «APELLIDOS, NOMBRES» con coma; nombres en MAYÚSCULAS;
+   S.Importar.interpretarLibro(hojas, nombreArchivo) → [lista por curso]
+     Un libro puede traer un curso por hoja, una hoja por paralelo o una
+     sola hoja con una columna de curso: devuelve una lista por curso.
+     Cada lista: { curso, origenCurso, hojas, alumnos: [{ nombre, apellidos,
+       rol, paralelo, clave }], paralelos, avisos, ignoradas, columnas,
+       sinParalelo }
+   S.Importar.interpretar(hojas, nombreArchivo) → la lista con más alumnos.
+   S.Importar.desdeTexto(texto) → hojas (lo pegado desde Excel o una web).
+   S.Importar.comparar(existentes, nuevos, soloParalelos) → qué cambia.
+   S.Importar.personas(hojas) / personasTexto(texto) → profesores.
+   S.Importar.nombrePropio(texto) → «juan PÉREZ» → «Juan Pérez».
+
+   Lo que se reconoce:
+   · títulos en cualquier orden y en cualquier fila de las primeras 25;
+     sin títulos, las columnas se deducen por su contenido;
+   · «Nombre completo», «APELLIDOS, NOMBRES», «PÉREZ SOTO JUAN» o
+     columnas separadas (nombres, paterno, materno);
    · rol USM, RUT o ambos (el RUT se reconoce y se descarta: no se guarda);
-   · el curso en el nombre del archivo o en una fila de título;
-   · el paralelo en una columna o en el título («Paralelo 200»).
+   · el curso en una columna, en un título, en el nombre de la hoja o en
+     el del archivo; el paralelo en una columna, en un título o en el
+     nombre de la hoja («P200», «Paralelo 201»).
+   Todo lo demás (correo, carrera, notas…) se ignora.
    ===================================================================== */
 (function () {
   'use strict';
@@ -19,15 +31,26 @@
   const sinTilde = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '');
   const norm = s => sinTilde(s).toLowerCase().replace(/\s+/g, ' ').trim();
 
-  // ---------- códigos ----------
-  const RE_CURSO = /(?:^|[^A-Za-z])([A-Za-z]{3,4})[\s_-]?(\d{3,5})(?!\d)/;
-  function cursoDe(texto) {
-    const m = RE_CURSO.exec(sinTilde(texto));
-    if (!m) return null;
-    const letras = m[1].toUpperCase();
-    if (['ROL', 'RUT', 'SEM', 'PAR', 'SEC', 'ANO', 'HOJ', 'PAG'].includes(letras)) return null;
-    return letras + m[2];
+  // ---------- curso ----------
+  const RE_CURSO = /(?:^|[^A-Za-z])([A-Za-z]{3,4})[\s_.-]?(\d{3,5})(?!\d)/g;
+  const NO_CURSO = new Set(['ROL', 'RUT', 'RUN', 'SEM', 'PAR', 'SEC', 'ANO', 'HOJ', 'HOJA', 'PAG', 'PLAN', 'SALA', 'AULA', 'FONO', 'TEL', 'CEL', 'NRO',
+    'NUM', 'HORA', 'FILA', 'COD', 'CODI', 'LIST', 'CURS', 'TOTA', 'GRUP', 'PARA', 'SECC', 'ANIO', 'YEAR', 'CERT', 'NOTA', 'PROM', 'PAES', 'PSU']);
+  // Devuelve el código y lo que viene justo después (sirve para «MAT021-200»).
+  function cursoYResto(texto) {
+    const t = sinTilde(texto);
+    RE_CURSO.lastIndex = 0;
+    let m;
+    while ((m = RE_CURSO.exec(t))) {
+      const letras = m[1].toUpperCase();
+      if (NO_CURSO.has(letras)) continue;
+      if (/^(19|20)\d\d$/.test(m[2]) && m[2].length === 4) continue;   // un año, no un curso
+      return { curso: letras + m[2], resto: t.slice(m.index + m[0].length) };
+    }
+    return null;
   }
+  const cursoDe = texto => { const r = cursoYResto(texto); return r ? r.curso : null; };
+
+  // ---------- rol, RUT y paralelo ----------
   const soloDigitos = s => String(s || '').replace(/[^\dkK]/g, '').toUpperCase();
   // Rol USM: 9 dígitos + verificador, empieza con 19 o 20 (año de ingreso). RUT: 7-8 dígitos + verificador.
   function tipoId(v) {
@@ -42,29 +65,53 @@
   const formatoRol = v => { const d = soloDigitos(v); return d.slice(0, -1) + '-' + d.slice(-1); };
 
   function paraleloDe(v) {
-    const t = String(v || '').trim();
+    const t = sinTilde(String(v || '')).trim();
     if (!t) return '';
-    const m = /^(?:p(?:aralelo)?\.?\s*|sec(?:ci[oó]n)?\.?\s*)?(\d{1,3})(?:[.,]0+)?$/i.exec(t);
+    let m = /^(?:p(?:ar(?:alelo)?)?\.?\s*|sec(?:c(?:ion)?)?\.?\s*|grupo\s*)?(\d{1,3})(?:[.,]0+)?$/i.exec(t);
+    if (m) return String(+m[1]);
+    m = /(?:^|[^a-z0-9])(?:p|par|paralelo|sec|seccion)\.?\s*[-:]?\s*(\d{1,3})$/i.exec(t);
+    return m ? String(+m[1]) : '';
+  }
+  // Paralelo en un título o en el nombre de una hoja: «Paralelo 200», «P200», «200».
+  function paraleloDeTitulo(t) {
+    const s = sinTilde(String(t || ''));
+    const m = /paralelo\s*:?\s*(\d{1,3})(?!\d)/i.exec(s) || /(?:^|[^a-z0-9])(?:p|par|sec|seccion)\.?\s*-?\s*(\d{3})(?!\d)/i.exec(s) || /^\s*(\d{3})\s*$/.exec(s);
     return m ? String(+m[1]) : '';
   }
 
   // ---------- nombres ----------
-  const PARTICULAS = new Set(['de', 'del', 'la', 'las', 'los', 'y', 'san', 'van', 'von', 'da', 'di', 'dos', 'do', 'mc']);
-  // Nombres de pila frecuentes: sirven para decidir si «Juan Pablo Rojas» tiene dos nombres o dos apellidos.
-  const NOMBRES = new Set(('agustin agustina alejandra alejandro alonso amanda ana andrea andres angel angela antonia antonio ariel bastian beatriz belen benjamin ' +
-    'bruno camila camilo carla carlos carolina catalina cesar clara claudia constanza cristian cristobal daniel daniela david diego eduardo elena elias ' +
-    'emilia emilio enrique esteban eva fabian felipe fernanda fernando florencia francisca francisco gabriel gabriela gaspar gonzalo gustavo hector ' +
-    'ignacia ignacio ines isabel isidora ivan javiera javier jesus joaquin jorge jose josefa josefina juan julian julieta julio laura leon leonardo lucas ' +
-    'lucia luis luciano lukas manuel manuela marcela marcelo maria mariana mario martin martina mateo matias maximiliano maximo mia miguel monserrat ' +
-    'nicolas nicole oscar pablo paula paz pedro rafael raul renata ricardo roberto rocio rodrigo rosa samuel santiago sebastian sergio simon sofia ' +
-    'tamara tomas trinidad valentina valentin vicente victor victoria ximena yolanda').split(' '));
+  const PARTICULAS = new Set(['de', 'del', 'la', 'las', 'los', 'y', 'san', 'van', 'von', 'da', 'di', 'dos', 'do', 'mc', 'le']);
+  // Nombres de pila frecuentes: deciden si «Juan Pablo Rojas» tiene dos nombres
+  // o dos apellidos, y si la lista viene «Apellidos Nombres» o al revés.
+  const NOMBRES = new Set(('abigail adolfo adrian adriana agustin agustina aida alan alberto alejandra alejandro alexander alexandra alexis alfonso alfredo alicia ' +
+    'alonso alvaro amalia amanda amaro ambar ana anahi anais andrea andres angel angela angelica angelo anibal antonella antonia antonio araceli aracely ariel ' +
+    'arturo axel barbara bastian beatriz belen benjamin benjamín bernardo bernardita blanca boris brandon brayan bruno bryan camila camilo carla carlos carmen ' +
+    'carolina catalina cecilia cesar christian christopher clara claudia claudio constanza cristian cristina cristobal cristopher damian daniel daniela dante ' +
+    'dario david denisse diana diego dominga domingo eduardo elena elias elisa emilia emiliano emilio emma enrique erick ernesto esteban eva evelyn fabian fabiola ' +
+    'facundo federico felipe felix fernanda fernando florencia francisca francisco franco gabriel gabriela gaspar gerardo german gianluca gilberto giovanni ' +
+    'gloria gonzalo guillermo gustavo hans hector hernan hugo ian ignacia ignacio ines ingrid irene isaac isabel isabella isidora ismael ivan ivon jaime javier ' +
+    'javiera jean jeremy jesus joaquin joaquina jonathan jordan jorge jose josefa josefina josue juan juana julian julieta julio karen karina katherine kevin ' +
+    'laura leandro leonardo leon leonel lorena lorenzo lucas lucia luciano luis luisa macarena magdalena maite manuel manuela marcela marcelo marco marcos ' +
+    'margarita maria mariana mariano marisol mario marta martin martina mateo matias matilde mauricio maximiliano maximo melany mia miguel milagros millaray ' +
+    'monica monserrat montserrat nadia natalia nelson nicolas nicole noelia octavio olivia omar orlando oscar pablo pamela patricia patricio paula paulina paz ' +
+    'pedro pia rafael ramon raul rebeca renata renato ricardo roberto rocio rodolfo rodrigo romina rosa ruben samuel sandra santiago sara scarlett sebastian ' +
+    'sergio silvia simon sofia solange sonia stephanie tamara teresa tomas trinidad ulises valentin valentina valeria vanessa vania vicente victor victoria ' +
+    'violeta walter william ximena yasna yerko yolanda zoe').split(' ').map(sinTilde));
+  const esNombre = w => NOMBRES.has(norm(w));
 
-  // enMedio: la palabra no va al comienzo del nombre completo («Ana de la Fuente»).
-  function tituloCase(s, enMedio) {
-    return String(s).toLowerCase().split(/(\s+|-)/).map((p, i) =>
-      ((i > 0 || enMedio) && PARTICULAS.has(p)) ? p : p.charAt(0).toUpperCase() + p.slice(1)).join('');
+  // Mayúscula inicial solo en las palabras que vienen todas en MAYÚSCULAS o en
+  // minúsculas: «McDonald» o «DiCaprio» se respetan.
+  function nombrePropio(s, enMedio) {
+    let i = 0;
+    return String(s || '').replace(/\s+/g, ' ').trim().split(/(\s+|-)/).map(p => {
+      if (/^(\s+|-)$/.test(p) || !p) return p;
+      const primera = i++ === 0 && !enMedio;
+      const bajo = p.toLowerCase();
+      if (!primera && PARTICULAS.has(bajo)) return bajo;
+      if (p !== p.toUpperCase() && p !== bajo) return p;
+      return bajo.replace(/(^|')(\p{L})/gu, (m, a, l) => a + l.toUpperCase());
+    }).join('');
   }
-  const enMayusculas = s => /[A-ZÁÉÍÓÚÑ]/.test(s) && s === s.toUpperCase() && /[A-ZÁÉÍÓÚÑ]{3}/.test(s);
 
   // Agrupa partículas con la palabra siguiente: «de la Fuente» es un solo apellido.
   function palabras(s) {
@@ -75,35 +122,57 @@
     return out;
   }
 
-  // «Nombres Apellido1 Apellido2» → { nombres, apellidos[] }
-  function separarNombre(completo) {
-    const s = String(completo).trim();
+  // «Nombres Apellido1 Apellido2» (o, con apellidosPrimero, «Apellido1 Apellido2 Nombres») → { nombres, apellidos[] }
+  function separarNombre(completo, apellidosPrimero) {
+    const s = String(completo).replace(/\s+/g, ' ').trim();
     if (s.includes(',')) {   // «Apellidos, Nombres»
-      const [ap, no] = s.split(',');
-      const apellidos = palabras(ap);
-      return { nombres: no.trim(), apellidos };
+      const i = s.indexOf(',');
+      return { nombres: s.slice(i + 1).trim(), apellidos: palabras(s.slice(0, i)) };
     }
     const p = palabras(s);
     if (p.length <= 1) return { nombres: s, apellidos: [] };
+    if (apellidosPrimero) {
+      if (p.length === 2) return { nombres: p[1], apellidos: [p[0]] };
+      if (p.length === 3 && esNombre(p[1]) && !esNombre(p[0])) return { nombres: p[1] + ' ' + p[2], apellidos: [p[0]] };
+      return { nombres: p.slice(2).join(' '), apellidos: [p[0], p[1]] };
+    }
     if (p.length === 2) return { nombres: p[0], apellidos: [p[1]] };
     if (p.length === 3) {
-      const segundoEsNombre = NOMBRES.has(norm(p[1])) && !NOMBRES.has(norm(p[2]));
+      const segundoEsNombre = esNombre(p[1]) && !esNombre(p[2]);
       return segundoEsNombre ? { nombres: p[0] + ' ' + p[1], apellidos: [p[2]] } : { nombres: p[0], apellidos: [p[1], p[2]] };
     }
     return { nombres: p.slice(0, -2).join(' '), apellidos: p.slice(-2) };
   }
 
+  // ¿La columna viene «PÉREZ SOTO JUAN» en vez de «Juan Pérez Soto»?
+  function apellidosPrimero(valores) {
+    let adelante = 0, atras = 0;
+    valores.forEach(v => {
+      if (!v || v.includes(',')) return;
+      const p = palabras(v);
+      if (p.length < 2) return;
+      const ini = esNombre(p[0]), fin = esNombre(p[p.length - 1]);
+      if (ini && !fin) adelante++;
+      else if (fin && !ini) atras++;
+    });
+    return atras >= 2 && atras > adelante * 1.5;
+  }
+
+  // Clave de comparación: las palabras del nombre, sin tildes y en orden alfabético.
+  const claveNombre = s => sinTilde(s).toLowerCase().replace(/[^a-z\s]/g, ' ').split(/\s+/).filter(Boolean).sort().join(' ');
+
   // ---------- columnas ----------
   const TITULOS = [
-    ['completo', /^(nombre\s*(y|e|\/|completo|del? (alumno|estudiante))|nombres?\s+y\s+apellidos?|apellidos?\s+y\s+nombres?|alumnos?|estudiantes?|nombre alumno|nombre estudiante)/],
+    ['completo', /^(nombre\s*(y|e|\/|completo|del? (alumno|estudiante))|nombres?\s+y\s+apellidos?|apellidos?\s+y\s+nombres?|apellidos?,?\s+nombres?|alumnos?|estudiantes?|nombre alumno|nombre estudiante)/],
     ['paterno', /(paterno|primer apellido|apellido\s*1|apellido1|ap\.?\s*pat)/],
     ['materno', /(materno|segundo apellido|apellido\s*2|apellido2|ap\.?\s*mat)/],
     ['apellidos', /^apellidos?$/],
-    ['nombres', /^(nombres?|primer nombre|nombre\(s\))$/],
-    ['rol', /(^|\s)(rol( usm)?|n\.?\s*(°|º|o)?\s*rol|rol estudiante)(\s|$)/],
-    ['rut', /(^|\s)(rut|run|r\.u\.t\.?)(\s|$)/],
-    ['paralelo', /(paralelo|seccion|^par\.?$|^sec\.?$)/],
-    ['otro', /(^n\.?\s*(°|º|o)?$|^#$|^nro|^numero$|correo|mail|carrera|plan|sede|campus|telefono|estado|nota|ingreso|semestre|asignatura|sigla)/]
+    ['nombres', /^(nombres?|primer nombre|nombre\(s\)|nombres? de pila)$/],
+    ['rol', /(^|\s)(rol( usm)?|n\.?\s*(°|º|o)?\s*rol|rol estudiante|rol alumno)(\s|$)/],
+    ['rut', /(^|\s)(rut|run|r\.u\.t\.?|r\.u\.n\.?)(\s|$)/],
+    ['paralelo', /(paralelo|seccion|^par\.?$|^sec\.?$|^grupo$)/],
+    ['curso', /^(sigla|asignatura|curso|ramo|cod(igo)?\.?\s*(de\s*)?(la\s*)?(asignatura|curso|ramo)|sigla\s*(de\s*)?(la\s*)?asignatura)$/],
+    ['otro', /(^n\.?\s*(°|º|o)?$|^#$|^nro|^numero$|correo|mail|carrera|plan|sede|campus|telefono|celular|estado|nota|ingreso|semestre|nombre (del )?(curso|ramo|asignatura)|profesor|horario|sala|jornada|genero|sexo|fecha|edad)/]
   ];
   function tituloDe(celda) {
     const t = norm(celda).replace(/[:]/g, '').trim();
@@ -116,152 +185,306 @@
   function buscarTitulos(filas) {
     for (let i = 0; i < Math.min(filas.length, 25); i++) {
       const mapa = {};
-      (filas[i] || []).forEach((c, j) => { const k = tituloDe(c); if (k && k !== 'otro' && mapa[k] == null) mapa[k] = j; });
+      let reconocidos = 0;
+      const titulados = new Set();
+      (filas[i] || []).forEach((c, j) => { const k = tituloDe(c); if (k) { reconocidos++; titulados.add(j); } if (k && k !== 'otro' && mapa[k] == null) mapa[k] = j; });
       const tieneNombre = mapa.completo != null || mapa.nombres != null || mapa.paterno != null || mapa.apellidos != null;
-      if (tieneNombre && Object.keys(mapa).length >= 2) {
+      if (tieneNombre && reconocidos >= 2) {
         if (mapa.nombres != null && mapa.paterno == null && mapa.apellidos == null && mapa.completo == null) { mapa.completo = mapa.nombres; delete mapa.nombres; }
-        return { fila: i, mapa };
+        return { fila: i, mapa, titulados };
       }
     }
     return null;
   }
 
-  // Sin títulos: deduce las columnas por su contenido.
-  function deducirColumnas(filas) {
-    const datos = filas.filter(f => f && f.filter(Boolean).length >= 2);
+  const pareceNombre = v => /^[\p{L}][\p{L}' .,-]*$/u.test(v) && /\p{L}{2}/u.test(v);
+  // Sin títulos (o para completar los que faltan): deduce las columnas por su contenido.
+  function deducirColumnas(filas, usadas) {
+    usadas = usadas || new Set();
+    const datos = filas.filter(f => f && f.some(Boolean));
     const ancho = Math.max(0, ...datos.map(f => f.length));
     const mapa = {}, textos = [];
     for (let j = 0; j < ancho; j++) {
+      if (usadas.has(j)) continue;
       const vals = datos.map(f => f[j] || '').filter(Boolean);
-      if (vals.length < Math.max(2, datos.length * 0.5)) continue;
+      if (vals.length < Math.max(1, datos.length * 0.5)) continue;
       const frac = fn => vals.filter(fn).length / vals.length;
       const nums = vals.map(v => +v);
-      const correlativo = vals.every(v => /^\d+$/.test(v)) && nums.every((n, i) => i === 0 || n === nums[i - 1] + 1);
+      const correlativo = vals.length >= 2 && vals.every(v => /^\d+$/.test(v)) && nums.every((n, i) => i === 0 || n === nums[i - 1] + 1);
       if (correlativo) continue;
       if (frac(v => tipoId(v) === 'rol') > 0.8) { if (mapa.rol == null) mapa.rol = j; continue; }
       if (frac(v => tipoId(v) === 'rut') > 0.8) { if (mapa.rut == null) mapa.rut = j; continue; }
+      if (frac(v => cursoDe(v)) > 0.8) { if (mapa.curso == null) mapa.curso = j; continue; }
       if (frac(v => paraleloDe(v)) > 0.9 && new Set(vals).size <= Math.max(12, vals.length / 3)) { if (mapa.paralelo == null) mapa.paralelo = j; continue; }
-      if (frac(v => /^[\p{L}][\p{L}' .,-]*$/u.test(v)) > 0.8) textos.push(j);
+      if (frac(pareceNombre) > 0.8) {
+        // Una carrera o un estado se repite mucho; los nombres casi no.
+        if (vals.length >= 8 && new Set(vals.map(norm)).size < vals.length * 0.4) continue;
+        textos.push({ j, pila: frac(v => esNombre(palabras(v)[0] || '')), palabras: vals.reduce((s, v) => s + palabras(v).length, 0) / vals.length });
+      }
     }
-    if (textos.length === 1) mapa.completo = textos[0];
-    else if (textos.length === 2) { mapa.nombres = textos[0]; mapa.apellidos = textos[1]; }
-    else if (textos.length >= 3) { mapa.nombres = textos[0]; mapa.paterno = textos[1]; mapa.materno = textos[2]; }
+    if (textos.length === 1) mapa.completo = textos[0].j;
+    else if (textos.length >= 2) {
+      // Si una columna trae nombre y apellidos completos, esa es la del nombre.
+      const larga = textos.find(t => t.palabras >= 2.5);
+      if (larga) mapa.completo = larga.j;
+      else {
+        const pila = textos.slice().sort((a, b) => b.pila - a.pila)[0];
+        const resto = textos.filter(t => t !== pila);
+        mapa.nombres = pila.j;
+        if (resto.length === 1) mapa.apellidos = resto[0].j;
+        else { mapa.paterno = resto[0].j; mapa.materno = resto[1].j; }
+      }
+    }
     return mapa;
   }
 
-  // ---------- interpretación de una hoja ----------
-  function interpretarHoja(filas, nombreArchivo) {
+  // ---------- una hoja ----------
+  // ctx: { archivo, hoja } → alumnos con su curso (de la fila) o sin él.
+  function leerHoja(filas, ctx) {
     const avisos = [], ignoradas = [];
     const t = buscarTitulos(filas);
     let mapa, desde;
-    if (t) { mapa = t.mapa; desde = t.fila + 1; }
-    else { mapa = deducirColumnas(filas); desde = 0; }
+    if (t) {
+      mapa = t.mapa; desde = t.fila + 1;
+      // Columnas sin título claro: revisa su contenido (rol, RUT, curso o paralelo).
+      const extra = deducirColumnas(filas.slice(desde), t.titulados);
+      ['rol', 'rut', 'curso', 'paralelo'].forEach(k => { if (mapa[k] == null && extra[k] != null) mapa[k] = extra[k]; });
+    } else { mapa = deducirColumnas(filas); desde = 0; }
 
-    // Si hay columnas con títulos que no reconocimos, revisa su contenido (rol o RUT sin título claro).
-    if (t && (mapa.rol == null || mapa.rut == null)) {
-      const extra = deducirColumnas(filas.slice(desde));
-      if (mapa.rol == null && extra.rol != null && !Object.values(mapa).includes(extra.rol)) mapa.rol = extra.rol;
-      if (mapa.rut == null && extra.rut != null && !Object.values(mapa).includes(extra.rut)) mapa.rut = extra.rut;
-      if (mapa.paralelo == null && extra.paralelo != null && !Object.values(mapa).includes(extra.paralelo)) mapa.paralelo = extra.paralelo;
-    }
-
-    // Curso y paralelo en las filas de título (antes de los datos).
+    // Curso y paralelo de la hoja: títulos sobre la tabla, nombre de la hoja.
     const cabecera = filas.slice(0, t ? t.fila : 0).map(f => (f || []).join(' ')).join(' ');
-    let curso = cursoDe(String(nombreArchivo || '').replace(/\.[a-z]+$/i, '')), origenCurso = curso ? 'archivo' : null;
-    if (!curso) { curso = cursoDe(cabecera); if (curso) origenCurso = 'título'; }
-    let paraleloFijo = '';
-    const mp = /paralelo\s*:?\s*(\d{1,3})/i.exec(sinTilde(cabecera)) || /(?:^|[^a-z])p(?:aralelo)?[\s_-]?(\d{3})(?!\d)/i.exec(sinTilde(String(nombreArchivo || '')));
-    if (mp) paraleloFijo = String(+mp[1]);
+    let cursoHoja = cursoDe(cabecera), origen = cursoHoja ? 'título' : null;
+    if (!cursoHoja && ctx.hoja) { cursoHoja = cursoDe(ctx.hoja); if (cursoHoja) origen = 'hoja'; }
+    let paraleloFijo = paraleloDeTitulo(cabecera) || paraleloDeTitulo(ctx.hoja);
+    if (!paraleloFijo) { const r = cursoYResto(ctx.archivo || ''); paraleloFijo = r ? paraleloDeTitulo(r.resto.replace(/^[\s_-]+/, '')) : paraleloDeTitulo(ctx.archivo); }
 
-    const alumnos = [], claves = new Map();
-    let mayus = 0, ruts = 0;
+    // Nombre completo: ¿vienen primero los apellidos?
+    const colNombre = mapa.completo != null ? filas.slice(desde).map(f => String((f || [])[mapa.completo] || '').trim()) : [];
+    const alRevés = mapa.completo != null && apellidosPrimero(colNombre);
+
+    const alumnos = [];
+    let ajustados = 0, ruts = 0, sinPar = 0;
     for (let i = desde; i < filas.length; i++) {
       const f = filas[i] || [];
       const c = k => (mapa[k] != null ? String(f[mapa[k]] || '').trim() : '');
       if (!f.some(Boolean)) continue;
       let nombres = '', apellidos = [];
-      if (mapa.completo != null) {
-        const sep = separarNombre(c('completo'));
-        nombres = sep.nombres; apellidos = sep.apellidos;
-      } else {
+      if (mapa.completo != null) ({ nombres, apellidos } = separarNombre(c('completo'), alRevés));
+      else {
         nombres = c('nombres');
         apellidos = mapa.apellidos != null ? palabras(c('apellidos')) : [c('paterno'), c('materno')].filter(Boolean);
       }
-      const completoTxt = [nombres].concat(apellidos).join(' ').trim();
-      if (!completoTxt) { ignoradas.push({ fila: i + 1, motivo: 'sin nombre' }); continue; }
-      if (tituloDe(completoTxt) || /^(total|subtotal|cantidad)/i.test(norm(completoTxt))) { ignoradas.push({ fila: i + 1, motivo: 'fila de títulos o totales' }); continue; }
-      if (!/\p{L}{2}/u.test(completoTxt)) { ignoradas.push({ fila: i + 1, motivo: 'el nombre no parece un nombre' }); continue; }
-      if (enMayusculas(completoTxt) || completoTxt === completoTxt.toLowerCase()) {
-        mayus++;
-        nombres = tituloCase(nombres); apellidos = apellidos.map(a => tituloCase(a, true));
+      const crudo = [nombres].concat(apellidos).join(' ').trim();
+      const celdas = (mapa.completo != null ? c('completo') : [c('nombres'), c('apellidos'), c('paterno')].join(' ')).trim();
+      if (!crudo) { if (f.filter(Boolean).length > 1) ignoradas.push({ fila: i + 1, hoja: ctx.hoja, motivo: 'sin nombre' }); continue; }
+      if (tituloDe(celdas) || /^(total|subtotal|cantidad|inscritos|resumen|n[°º]? de alumnos)/i.test(norm(celdas))) { ignoradas.push({ fila: i + 1, hoja: ctx.hoja, motivo: 'fila de títulos o totales' }); continue; }
+      if (!/\p{L}{2}/u.test(crudo) || /@|\d/.test(crudo)) { ignoradas.push({ fila: i + 1, hoja: ctx.hoja, motivo: 'el nombre no parece un nombre' }); continue; }
+      const n2 = nombrePropio(nombres), a2 = apellidos.map(a => nombrePropio(a, true));
+      if (n2 !== nombres || a2.join() !== apellidos.join()) ajustados++;
+      nombres = n2; apellidos = a2;
+
+      // Curso de la fila («MAT021» o «MAT021-200», que trae también el paralelo).
+      let curso = null, parCurso = '';
+      if (mapa.curso != null) {
+        const r = cursoYResto(c('curso'));
+        if (r) { curso = r.curso; parCurso = paraleloDe(r.resto.replace(/^[\s_.-]+/, '')) || paraleloDeTitulo(r.resto); }
       }
-      const paralelo = paraleloDe(c('paralelo')) || paraleloFijo;
-      if (!paralelo) { ignoradas.push({ fila: i + 1, motivo: 'sin paralelo' }); continue; }
+      let paralelo = paraleloDe(c('paralelo')) || parCurso || paraleloFijo;
+      if (!paralelo) sinPar++;
+
       let rol = '';
       const vr = c('rol');
       if (vr) { if (tipoId(vr) === 'rut') ruts++; else if (soloDigitos(vr).length >= 8) rol = formatoRol(vr); }
       if (c('rut')) ruts++;
       const nombre = [nombres].concat(apellidos).join(' ').replace(/\s+/g, ' ').trim();
-      let clave = rol ? 'r:' + rol : 'n:' + norm(nombre);
-      if (claves.has(clave)) {
-        const prev = claves.get(clave);
-        if (rol || prev.paralelo === paralelo) { ignoradas.push({ fila: i + 1, motivo: 'repetido (fila ' + prev.fila + ')' }); continue; }
-        let k = 2; while (claves.has(clave + '#' + k)) k++;
-        clave = clave + '#' + k;
-      }
-      claves.set(clave, { fila: i + 1, paralelo });
-      alumnos.push({ nombre, apellidos, rol: rol || null, paralelo, clave });
+      alumnos.push({ nombre, apellidos, rol: rol || null, paralelo, curso, fila: i + 1, hoja: ctx.hoja });
     }
 
-    if (mayus) avisos.push(`${mayus} nombres venían en MAYÚSCULAS o minúsculas: se escribieron con mayúscula inicial.`);
+    if (ajustados) avisos.push(ajustados === 1 ? 'Un nombre venía en MAYÚSCULAS o minúsculas: se escribió con mayúscula inicial.' : `${ajustados} nombres venían en MAYÚSCULAS o minúsculas: se escribieron con mayúscula inicial.`);
+    if (alRevés) avisos.push('Los nombres venían con los apellidos primero: se ordenaron como «Nombres Apellidos».');
     if (mapa.rut != null || ruts) avisos.push('La lista trae RUT: se reconoció y no se guarda.');
-    if (mapa.rol == null) avisos.push('La lista no trae rol USM: los alumnos se reconocen por su nombre al actualizar la lista.');
-    if (paraleloFijo && mapa.paralelo == null) avisos.push(`Sin columna de paralelo: se usó el paralelo ${paraleloFijo} del título.`);
-    const por = {}; alumnos.forEach(a => { por[a.paralelo] = (por[a.paralelo] || 0) + 1; });
-    const desc = ['completo', 'nombres', 'paterno', 'materno', 'apellidos', 'rol', 'rut', 'paralelo']
-      .filter(k => mapa[k] != null).map(k => ({ completo: 'nombre completo', nombres: 'nombres', paterno: 'apellido paterno', materno: 'apellido materno', apellidos: 'apellidos', rol: 'rol', rut: 'RUT (se descarta)', paralelo: 'paralelo' })[k] + ' (col. ' + String.fromCharCode(65 + mapa[k]) + ')');
-    return { curso, origenCurso, alumnos, paralelos: por, avisos, ignoradas, columnas: desc.join(' · '), titulos: !!t };
+    if (paraleloFijo && mapa.paralelo == null && !alumnos.some(a => a.paralelo !== paraleloFijo)) avisos.push('Sin columna de paralelo: se tomó del título, de la hoja o del nombre del archivo.');
+    const nombresCol = { completo: 'nombre completo', nombres: 'nombres', paterno: 'apellido paterno', materno: 'apellido materno', apellidos: 'apellidos', rol: 'rol', rut: 'RUT (se descarta)', paralelo: 'paralelo', curso: 'curso' };
+    const columnas = Object.keys(nombresCol).filter(k => mapa[k] != null).map(k => nombresCol[k] + ' (col. ' + String.fromCharCode(65 + mapa[k]) + ')').join(' · ');
+    return { alumnos, avisos, ignoradas, columnas, cursoHoja, origen, tieneRol: mapa.rol != null, sinPar };
   }
 
-  // Lista de personas (profesores): solo nombres. → [{ nombres, apellidos[] }]
+  // Ordena y numera una lista de un curso: quita repetidos y arma la clave de cada alumno.
+  function cerrarLista(lista) {
+    const vistos = new Map(), alumnos = [];
+    lista.alumnos.forEach(a => {
+      let clave = a.rol ? 'r:' + a.rol : 'n:' + norm(a.nombre);
+      if (vistos.has(clave)) {
+        const prev = vistos.get(clave);
+        if (a.rol || prev.paralelo === a.paralelo || !a.paralelo) {
+          lista.ignoradas.push({ fila: a.fila, hoja: a.hoja, motivo: `repetido (${prev.hoja && prev.hoja !== a.hoja ? 'hoja ' + prev.hoja + ', ' : ''}fila ${prev.fila})` });
+          return;
+        }
+        let k = 2; while (vistos.has(clave + '#' + k)) k++;
+        clave = clave + '#' + k;
+      }
+      vistos.set(clave, a);
+      alumnos.push({ nombre: a.nombre, apellidos: a.apellidos, rol: a.rol, paralelo: a.paralelo, clave });
+    });
+    lista.alumnos = alumnos;
+    lista.paralelos = {};
+    alumnos.forEach(a => { if (a.paralelo) lista.paralelos[a.paralelo] = (lista.paralelos[a.paralelo] || 0) + 1; });
+    lista.sinParalelo = alumnos.filter(a => !a.paralelo).length;
+    lista.avisos = [...new Set(lista.avisos)];
+    if (!lista.tieneRol) lista.avisos.push('La lista no trae rol USM: al actualizarla, los alumnos se reconocen por su nombre.');
+    delete lista.tieneRol;
+    return lista;
+  }
+
+  function interpretarLibro(hojas, nombreArchivo) {
+    if (!hojas || !hojas.length) throw new Error('El archivo no tiene hojas.');
+    const archivo = String(nombreArchivo || '').replace(/\.[a-z0-9]+$/i, '');
+    const cursoArchivo = cursoDe(archivo);
+    const por = new Map();
+    const lista = curso => {
+      if (!por.has(curso)) por.set(curso, { curso, origenCurso: null, hojas: [], alumnos: [], avisos: [], ignoradas: [], columnas: [], tieneRol: true });
+      return por.get(curso);
+    };
+    let leidas = 0;
+    hojas.forEach(h => {
+      let r;
+      try { r = leerHoja(h.filas || [], { archivo, hoja: hojas.length > 1 ? h.nombre : '' }); } catch (e) { return; }
+      if (!r.alumnos.length) return;
+      leidas++;
+      const cursoH = r.cursoHoja || cursoArchivo || '';
+      const origenH = r.cursoHoja ? r.origen : cursoArchivo ? 'archivo' : null;
+      r.alumnos.forEach(a => {
+        const l = lista(a.curso || cursoH);
+        if (!l.origenCurso) l.origenCurso = a.curso ? 'columna' : origenH;
+        if (hojas.length > 1 && !l.hojas.includes(h.nombre)) l.hojas.push(h.nombre);
+        if (!l._hojasVistas) l._hojasVistas = new Set();
+        if (!l._hojasVistas.has(h.nombre)) {
+          l._hojasVistas.add(h.nombre);
+          l.avisos.push(...r.avisos);
+          if (r.columnas && !l.columnas.includes(r.columnas)) l.columnas.push(r.columnas);
+          l.tieneRol = l.tieneRol && r.tieneRol;
+        }
+        l.alumnos.push(a);
+      });
+      r.ignoradas.forEach(x => { const c = r.alumnos[0].curso || cursoH; lista(c).ignoradas.push(x); });
+    });
+    const listas = [...por.values()].filter(l => l.alumnos.length).map(l => {
+      delete l._hojasVistas;
+      l.columnas = l.columnas.join(' | ');
+      if (l.hojas.length) l.avisos.unshift(l.hojas.length === 1 ? `Hoja «${l.hojas[0]}».` : `Se juntaron ${l.hojas.length} hojas: ${l.hojas.map(x => '«' + x + '»').join(', ')}.`);
+      return cerrarLista(l);
+    }).sort((a, b) => (a.curso || 'ZZZ').localeCompare(b.curso || 'ZZZ'));
+    if (!listas.length) throw new Error(leidas ? 'No se encontraron alumnos.' : 'No se encontraron alumnos. Revisa que la planilla tenga una columna con los nombres.');
+    return listas;
+  }
+
+  // ---------- texto pegado ----------
+  function desdeTexto(texto) {
+    const lineas = String(texto || '').replace(/^﻿/, '').split(/\r?\n/);
+    const con = c => lineas.filter(l => l.includes(c)).length;
+    const n = lineas.filter(l => l.trim()).length || 1;
+    let sep = null;
+    if (con('\t') >= n * 0.5) sep = /\t/;
+    else if (con(';') >= n * 0.5) sep = /;/;
+    else if (lineas.filter(l => /\S\s{2,}\S/.test(l)).length >= n * 0.5) sep = /\s{2,}/;
+    const filas = lineas.map(l => (sep ? l.split(sep) : [l]).map(c => c.replace(/\s+/g, ' ').trim()));
+    return [{ nombre: 'Texto pegado', filas }];
+  }
+
+  // ---------- comparar con la lista que ya está cargada ----------
+  /* existentes: [{ id, nombre, rol, paralelo, activo }] (todos los del curso, también los dados de baja)
+     nuevos: alumnos interpretados. soloParalelos: si se da, los alumnos de otros
+     paralelos que ya estaban se mantienen tal cual.
+     → { envio: alumnos con id (los que ya estaban), nuevos, bajas, cambios, reingresos, iguales } */
+  function comparar(existentes, nuevos, soloParalelos) {
+    const libres = new Set(existentes.map(e => e.id));
+    const porRol = new Map(), porClave = new Map();
+    existentes.forEach(e => {
+      if (e.rol) porRol.set(e.rol, e);
+      const k = claveNombre(e.nombre);
+      if (!porClave.has(k)) porClave.set(k, []);
+      porClave.get(k).push(e);
+    });
+    const mejor = (cands, n) => cands.filter(e => libres.has(e.id) && (!e.rol || !n.rol || e.rol === n.rol))
+      .sort((a, b) => (b.activo - a.activo) || ((b.paralelo === n.paralelo) - (a.paralelo === n.paralelo)))[0];
+    const out = { envio: [], nuevos: [], bajas: [], cambios: [], reingresos: [], iguales: 0 };
+    const pendientes = [];
+    nuevos.forEach(n => {
+      let e = n.rol && porRol.get(n.rol);
+      if (e && !libres.has(e.id)) e = null;
+      if (!e) e = mejor(porClave.get(claveNombre(n.nombre)) || [], n);
+      if (e) { libres.delete(e.id); out.envio.push({ n, e }); }
+      else pendientes.push(n);
+    });
+    // Segunda vuelta: el mismo alumno escrito con un nombre de más o de menos
+    // («Juan Pablo Pérez Soto» y «Juan Pérez Soto»), si hay uno solo que calce.
+    pendientes.forEach(n => {
+      const kn = claveNombre(n.nombre).split(' ');
+      const cands = existentes.filter(e => libres.has(e.id) && (!e.rol || !n.rol || e.rol === n.rol)).filter(e => {
+        const ke = claveNombre(e.nombre).split(' ');
+        const [corto, largo] = ke.length <= kn.length ? [ke, kn] : [kn, ke];
+        return corto.length >= 3 && corto.every(w => largo.includes(w));
+      });
+      if (cands.length === 1) { libres.delete(cands[0].id); out.envio.push({ n, e: cands[0] }); }
+      else out.envio.push({ n, e: null });
+    });
+    out.envio = out.envio.map(({ n, e }) => {
+      if (!e) { out.nuevos.push(n); return Object.assign({}, n); }
+      if (!e.activo) out.reingresos.push(n);
+      else if (e.paralelo !== n.paralelo) out.cambios.push({ nombre: n.nombre, de: e.paralelo, a: n.paralelo });
+      else out.iguales++;
+      return Object.assign({}, n, { id: e.id });
+    });
+    existentes.forEach(e => {
+      if (!e.activo || !libres.has(e.id)) return;
+      if (soloParalelos && !soloParalelos.includes(e.paralelo)) {
+        out.envio.push({ id: e.id, nombre: e.nombre, apellidos: e.apellidos || [], rol: e.rol, paralelo: e.paralelo, clave: e.clave });
+      } else out.bajas.push(e);
+    });
+    return out;
+  }
+
+  // ---------- profesores ----------
+  const TRATAMIENTO = /^(dr|dra|prof|profa|profesora?|sr|sra|srta|mg|msc|mag|phd|ing|lic)\.?\s+/i;
+  function persona(nombres, apellidos) {
+    nombres = String(nombres || '').replace(TRATAMIENTO, '').replace(TRATAMIENTO, '');
+    return { nombres: nombrePropio(nombres), apellidos: apellidos.filter(Boolean).map(a => nombrePropio(a, true)) };
+  }
+  function personasDeFilas(filas) {
+    const t = buscarTitulos(filas);
+    const mapa = t ? t.mapa : deducirColumnas(filas);
+    const desde = t ? t.fila + 1 : 0;
+    const col = mapa.completo != null ? filas.slice(desde).map(f => String((f || [])[mapa.completo] || '').replace(TRATAMIENTO, '').trim()) : [];
+    const alRevés = mapa.completo != null && apellidosPrimero(col);
+    const out = [], vistos = new Set();
+    for (let i = desde; i < filas.length; i++) {
+      const f = filas[i] || [];
+      const c = k => (mapa[k] != null ? String(f[mapa[k]] || '').trim() : '');
+      let nombres, apellidos;
+      if (mapa.completo != null) ({ nombres, apellidos } = separarNombre(c('completo').replace(TRATAMIENTO, '').replace(TRATAMIENTO, ''), alRevés));
+      else { nombres = c('nombres'); apellidos = mapa.apellidos != null ? palabras(c('apellidos')) : [c('paterno'), c('materno')]; }
+      const txt = [nombres].concat(apellidos).join(' ').trim();
+      if (!txt || !/\p{L}{2}/u.test(txt) || /@|\d/.test(txt) || tituloDe(txt)) continue;
+      const p = persona(nombres, apellidos);
+      const k = claveNombre(p.nombres + ' ' + p.apellidos.join(' '));
+      if (vistos.has(k)) continue;
+      vistos.add(k); out.push(p);
+    }
+    return out;
+  }
   function personas(hojas) {
     let mejor = [];
-    (hojas || []).forEach(h => {
-      const filas = h.filas;
-      const t = buscarTitulos(filas);
-      const mapa = t ? t.mapa : deducirColumnas(filas);
-      const out = [];
-      for (let i = t ? t.fila + 1 : 0; i < filas.length; i++) {
-        const f = filas[i] || [];
-        const c = k => (mapa[k] != null ? String(f[mapa[k]] || '').trim() : '');
-        let nombres, apellidos;
-        if (mapa.completo != null) ({ nombres, apellidos } = separarNombre(c('completo')));
-        else { nombres = c('nombres'); apellidos = mapa.apellidos != null ? palabras(c('apellidos')) : [c('paterno'), c('materno')].filter(Boolean); }
-        const txt = [nombres].concat(apellidos).join(' ').trim();
-        if (!txt || !/\p{L}{2}/u.test(txt) || tituloDe(txt)) continue;
-        if (enMayusculas(txt) || txt === txt.toLowerCase()) { nombres = tituloCase(nombres); apellidos = apellidos.map(a => tituloCase(a, true)); }
-        out.push({ nombres, apellidos });
-      }
-      if (out.length > mejor.length) mejor = out;
-    });
+    (hojas || []).forEach(h => { const r = personasDeFilas(h.filas || []); if (r.length > mejor.length) mejor = r; });
     return mejor;
   }
+  const personasTexto = texto => personas(desdeTexto(texto));
 
   S.Importar = {
-    cursoDe, tipoId, separarNombre, paraleloDe, personas,
+    cursoDe, tipoId, separarNombre, paraleloDe, nombrePropio, claveNombre,
+    interpretarLibro, desdeTexto, comparar, personas, personasTexto,
     interpretar(hojas, nombreArchivo) {
-      if (!hojas || !hojas.length) throw new Error('El archivo no tiene hojas.');
-      // Usa la hoja con más alumnos reconocidos.
-      let mejor = null;
-      hojas.forEach(h => {
-        let r;
-        try { r = interpretarHoja(h.filas, nombreArchivo); } catch (e) { return; }
-        r.hoja = h.nombre;
-        if (!mejor || r.alumnos.length > mejor.alumnos.length) mejor = r;
-      });
-      if (!mejor || !mejor.alumnos.length) throw new Error('No se encontraron alumnos. Revisa que la planilla tenga una columna con nombres y otra con el paralelo.');
-      if (hojas.length > 1) mejor.avisos.unshift(`Se usó la hoja «${mejor.hoja}».`);
-      return mejor;
+      const listas = interpretarLibro(hojas, nombreArchivo);
+      return listas.slice().sort((a, b) => b.alumnos.length - a.alumnos.length)[0];
     }
   };
 })();
