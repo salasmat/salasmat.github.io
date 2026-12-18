@@ -112,6 +112,11 @@
   figure.foto.recorte button { max-height: 460px; }
   figure.foto.recorte button img { object-fit: cover; object-position: top; max-height: 460px; }
   figure.foto.angosta { max-width: 760px; }
+  .propuesta > summary .t::after { content: "Propuesta"; margin-left: 10px; padding: 2px 8px; border: 1px solid var(--oro); border-radius: 999px; background: var(--aviso-bg); color: var(--aviso); font-family: var(--f-num); font-size: 12.5px; font-weight: 600; font-style: normal; letter-spacing: .06em; text-transform: uppercase; vertical-align: 3px; white-space: nowrap; }
+  .telefonos { display: grid; grid-template-columns: repeat(2, minmax(0, 300px)); gap: 18px; margin: 16px 0 6px; }
+  .telefonos figure.foto { margin: 0; }
+  .telefonos figure.foto button { aspect-ratio: 390 / 640; }
+  .telefonos figure.foto button img { height: 100%; object-fit: cover; object-position: top; }
   figure.foto figcaption { font-family: var(--f-serif); font-style: italic; font-size: 14px; color: var(--tenue); margin-top: 8px; }
 
   /* Dos columnas: texto + foto */
@@ -337,7 +342,8 @@
               <li>Marca una o más salas en la lista de la izquierda. Al lado de cada una aparece su número de sillas.</li>
               <li>En cada sala elige el <b>patrón de sillas</b> (por ejemplo, una por medio), si se usa <b>fila por medio</b> y qué hacer con las <b>columnas de la pared</b>.</li>
               <li>Para dejar vacía una silla, una fila o una columna en particular, haz clic sobre ella en el plano.</li>
-              <li><span class="boton">Aplicar estas opciones a todas</span> copia la configuración a las demás salas.</li>
+              <li>Indica en <b>Puerta de la sala</b> dónde está la puerta, mirando hacia la pizarra. Sirve para sentar junto a ella a quienes tienen movilidad reducida.</li>
+              <li><span class="boton">Aplicar estas opciones a todas</span> copia la configuración a las demás salas (menos la puerta, que es propia de cada sala).</li>
             </ol>
             <p>Arriba ves siempre cuántos <b>puestos disponibles</b> quedan entre todas las salas.</p>
             <figure class="foto">
@@ -375,14 +381,15 @@
         </details>
 
         <details class="caja">
-          <summary><span class="n">V</span><span class="t">Alumnos</span><span class="d">Quiénes van adelante y quiénes rinden en otro lugar.</span><svg class="flecha" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M5 8l5 5 5-5"/></svg></summary>
+          <summary><span class="n">V</span><span class="t">Alumnos</span><span class="d">Quiénes van adelante, quiénes junto a la puerta y quiénes rinden en otro lugar.</span><svg class="flecha" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M5 8l5 5 5-5"/></svg></summary>
           <div class="caja-cuerpo">
             <ul>
               <li><span class="boton">Adelante</span>: el alumno queda en las primeras filas, cerca de la pizarra.</li>
+              <li><span class="boton">Movilidad reducida</span>: el alumno queda en el puesto más cercano a la puerta de la sala. Si no indicaste la puerta en el paso <i>Salas</i>, queda en la primera fila, en la orilla.</li>
               <li><span class="boton">Rinde aparte</span>: no recibe puesto en estas salas (por ejemplo, si rinde con apoyo de inclusión).</li>
             </ul>
             <p>Busca por nombre o rol y usa los filtros para revisar a quiénes marcaste. Del resto se encarga el sorteo.</p>
-            <div class="nota"><b>Estas marcas son solo tuyas.</b>Los ayudantes no ven quién va adelante ni quién rinde aparte.</div>
+            <div class="nota"><b>Estas marcas son solo tuyas.</b>Los ayudantes no ven quién va adelante, quién tiene movilidad reducida ni quién rinde aparte.</div>
             <figure class="foto recorte">
               <button type="button" data-zoom><img src="img/07-paso5.jpg" alt="Paso V: lista de alumnos con botones Adelante y Rinde aparte; un alumno marcado adelante" loading="lazy" width="2560" height="1600"></button>
             </figure>
@@ -394,6 +401,7 @@
           <div class="caja-cuerpo">
             <p>Cada sala tiene su pestaña. El color de la franja de cada alumno indica su paralelo. A la derecha está la lista de la sala con la fila de cada uno.</p>
             <ul>
+              <li>Para cambiar a alguien de puesto, <b>arrástralo</b> a otro puesto: si está ocupado, los dos se intercambian. Para llevarlo a otra sala, déjalo un momento sobre la pestaña de esa sala. También sirve hacer clic en el alumno y luego en el otro puesto.</li>
               <li><span class="boton">Sortear de nuevo</span> hace otro sorteo con las mismas opciones.</li>
               <li><span class="boton">Guardar</span> deja la distribución como borrador: los ayudantes todavía no la ven.</li>
               <li><span class="boton p">Publicar</span> la deja lista para los ayudantes (ver la sección siguiente).</li>
@@ -512,6 +520,55 @@
             </div>
           </div>
         </details>
+
+        <details class="caja propuesta">
+          <summary><span class="n">3</span><span class="t">Pasar lista desde el teléfono</span><span class="d">Una forma más rápida de tomar asistencia, en lugar de la hoja de firmas.</span><svg class="flecha" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M5 8l5 5 5-5"/></svg></summary>
+          <div class="caja-cuerpo">
+            <p>Pasar una hoja para que cada alumno firme toma tiempo, interrumpe la evaluación y después hay que revisar la hoja a mano. La propuesta es que el ayudante tome la asistencia en su propio <b>teléfono</b>: recorre la sala, revisa el carnet de cada alumno en su puesto y lo marca con un toque. Al terminar, el profesor ya tiene quiénes vinieron y quiénes no, por sala y por paralelo.</p>
+
+            <h4>Cómo se usa</h4>
+            <ol>
+              <li>El ayudante abre en su teléfono el mismo código o link de la sala. Ahí aparece, además del plano, el panel de asistencia.</li>
+              <li>Pulsa <span class="boton p">Tomar asistencia</span>. La lista viene ordenada por <b>fila y silla</b>, en el mismo orden en que están sentados, así que se avanza puesto por puesto sin buscar a nadie.</li>
+              <li>Revisa el carnet y toca al alumno para marcarlo presente; otro toque lo desmarca. En el plano su puesto se pinta de verde.</li>
+              <li>Con el filtro <i>Faltan</i> ve de una vez a quién le falta revisar.</li>
+              <li>Al cumplirse la hora de término, el teléfono vibra y pide <b>contar los certámenes</b>: deben ser tantos como presentes marcados. El ayudante confirma que coinciden o escribe cuántos contó.</li>
+            </ol>
+
+            <div class="telefonos">
+              <figure class="foto">
+                <button type="button" data-zoom><img src="img/21-asis-marcar.jpg" alt="Teléfono del ayudante: 54 de 58 presentes, con el filtro Faltan mostrando a los 4 alumnos que quedan por revisar, con su fila y silla" loading="lazy" width="780" height="1688"></button>
+                <figcaption>Tomando asistencia: quedan 4 por revisar.</figcaption>
+              </figure>
+              <figure class="foto">
+                <button type="button" data-zoom><img src="img/22-asis-conteo.jpg" alt="Aviso en el teléfono: Cuenta los certámenes. Deben ser 54, los alumnos que marcaste presentes. Botones Conté 54, Conté otra cantidad y Ahora no" loading="lazy" width="780" height="1688"></button>
+                <figcaption>A la hora de término: el conteo de certámenes.</figcaption>
+              </figure>
+            </div>
+
+            <h4>Qué hace el sistema</h4>
+            <ul>
+              <li><b>Ordena la lista por puesto</b> y muestra cuántos van marcados, con una barra de avance. El buscador encuentra a un alumno por nombre si hace falta.</li>
+              <li><b>Reparte el trabajo</b>: si hay dos ayudantes en la misma sala, cada uno ve en pocos segundos lo que marca el otro, así cada uno puede tomar un lado.</li>
+              <li><b>Aguanta cortes de señal</b>: las marcas quedan guardadas en el teléfono y se envían solas cuando vuelve la conexión.</li>
+              <li><b>Recuerda el conteo</b>: si el ayudante pulsa <i>Ahora no</i>, el aviso vuelve a los 3 minutos. También puede contar antes con <span class="boton">Contar certámenes</span>. Queda registrado cuántos contó y a qué hora.</li>
+              <li><b>Avisa si algo no cuadra</b>: si los certámenes contados no coinciden con los presentes marcados, el profesor lo ve en su resumen, para revisarlo ese mismo día.</li>
+            </ul>
+
+            <h4>Qué recibe el profesor</h4>
+            <p>Al abrir la evaluación aparece la asistencia: presentes y ausentes por sala y por paralelo, el conteo de cada sala (y si coincide) y la lista de ausentes. La lista del curso en Excel trae una columna con la asistencia de cada alumno.</p>
+            <figure class="foto">
+              <button type="button" data-zoom><img src="img/23-asis-profesor.jpg" alt="Resumen de asistencia del profesor: A112 con 54 presentes y 4 ausentes, A108 con 34 presentes y 2 ausentes, ambas con el conteo que coincide; por paralelo, 200 con 45 presentes y 3 ausentes y 201 con 43 presentes y 3 ausentes" loading="lazy" width="2100" height="655"></button>
+              <figcaption>El resumen que ve el profesor al terminar la evaluación.</figcaption>
+            </figure>
+
+            <div class="dos">
+              <div><h5>En el teléfono del ayudante</h5><ul><li>El panel de asistencia y la lista para marcar</li><li>Los presentes en verde sobre el plano</li><li>El aviso para contar los certámenes</li></ul></div>
+              <div class="no"><h5>Nunca en la proyección</h5><ul><li>Quién está presente o ausente</li><li>El panel de asistencia</li><li>El aviso de conteo</li></ul></div>
+            </div>
+            <div class="nota"><b>Solo con el código y solo ese día.</b>Para marcar basta el código de la evaluación, el mismo que el profesor le da al ayudante, y funciona únicamente mientras el código está abierto. Se guarda solo quién vino; no se pide ni se guarda el RUT.</div>
+          </div>
+        </details>
       </section>
 
       <!-- VI -->
@@ -524,12 +581,14 @@
           <div class="caja-cuerpo">
             <p>Si la lista cambió después de que hiciste la distribución, al abrirla verás este aviso:</p>
             <figure class="foto angosta">
-              <button type="button" data-zoom><img src="img/12-aviso-lista.jpg" alt="Aviso: La lista del curso cambió desde que se hizo esta distribución, con el botón Sortear con la lista actual" loading="lazy" width="2012" height="326"></button>
+              <button type="button" data-zoom><img src="img/12-aviso-lista.jpg" alt="Aviso: La lista del curso cambió desde que se hizo esta distribución, con los botones Ubicar solo a los nuevos y Sortear de nuevo a todos" loading="lazy" width="2100" height="334"></button>
             </figure>
             <ul>
               <li>Quien <b>ya no está</b> en la lista deja su puesto vacío; nadie más se mueve.</li>
-              <li>Quien es <b>nuevo</b> no tiene puesto hasta que vuelvas a sortear.</li>
-              <li><span class="boton">Sortear con la lista actual</span> rehace el sorteo con la lista vigente. Si la evaluación está publicada, el mismo código muestra la versión nueva.</li>
+              <li>Quien es <b>nuevo</b> no tiene puesto hasta que lo ubiques.</li>
+              <li><span class="boton p">Ubicar solo a los nuevos</span> sienta a los nuevos en los puestos libres y quita a quienes ya no están. <b>Nadie más se mueve</b>: lo que ya les dijiste a los alumnos sigue valiendo.</li>
+              <li><span class="boton">Sortear de nuevo a todos</span> rehace el sorteo completo con la lista vigente.</li>
+              <li>Si la evaluación está publicada, el mismo código muestra la versión nueva.</li>
             </ul>
             <div class="nota"><b>Nada cambia sin que lo decidas.</b>La distribución no se vuelve a sortear sola: eliges tú si la pones al día o la dejas como está.</div>
           </div>
@@ -638,7 +697,7 @@
         <div class="cap-cab"><span class="num">VIII.</span><h2>Preguntas frecuentes</h2></div>
         <details><summary>¿Qué pasa si no caben todos con sillas separadas?</summary><p>El sistema avisa cuántos puestos separados faltan y te deja seguir: usa sillas extra en las primeras filas, donde esos alumnos quedan lado a lado. Si faltan sillas aunque se usen todas, agrega otra sala.</p></details>
         <details><summary>¿Puedo cambiar la distribución después de publicarla?</summary><p>Sí. Guarda los cambios y el mismo código y link muestran la versión nueva. No hace falta avisar de nuevo a los ayudantes.</p></details>
-        <details><summary>Un alumno no aparece en la lista. ¿Qué hago?</summary><p>Pídele a la coordinación que actualice la lista del curso. Luego abre tu distribución y usa <i>Sortear con la lista actual</i>.</p></details>
+        <details><summary>Un alumno no aparece en la lista. ¿Qué hago?</summary><p>Pídele a la coordinación que actualice la lista del curso. Luego abre tu distribución y usa <i>Ubicar solo a los nuevos</i>: le da un puesto libre sin mover a nadie más.</p></details>
         <details><summary>¿Puedo juntar varios cursos en la misma evaluación?</summary><p>Sí. En el paso <i>Cursos</i> elige todos los cursos y paralelos que rinden juntos. La lista en PDF y Excel separa cada curso y paralelo en su propia página.</p></details>
         <details><summary>¿Qué hago con un alumno que rinde con apoyo de inclusión?</summary><p>Márcalo como <i>Rinde aparte</i> en el paso <i>Alumnos</i>. No recibe puesto en las salas y en la lista aparece como <i>Otro lugar</i>.</p></details>
         <details><summary>¿Los ayudantes pueden ver la distribución antes de la evaluación?</summary><p>No. El código se abre 15 minutos antes del inicio. Antes de eso solo ven una cuenta regresiva.</p></details>
