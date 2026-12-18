@@ -188,3 +188,12 @@ h1, h2, .curso .cab b, .curso .cab span, .barra b, .barra, .pestanas-ay button, 
 @media (max-width: 760px) { #tablaCursos .adm-tabla { min-width: 520px; } }
 .membrete .acciones > *, .membrete .menu-cuenta > * { white-space: nowrap; }
 @media (max-width: 820px) { .membrete .acciones, .membrete .menu-cuenta { flex-wrap: wrap; justify-content: center; } }
+
+/* evaluación publicada: código grande, link y mensaje para los ayudantes */
+.publicado { display: grid; gap: 10px; }
+.publicado .pub-fila { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
+.publicado .pub-fila .rotulo { min-width: 92px; }
+.publicado .pub-codigo { font-family: var(--f-titulo); font-size: 24px; font-weight: 700; letter-spacing: .08em; padding: 4px 12px; font-variant-numeric: lining-nums; }
+.publicado .ayuda-res { margin: 0; }
+.publicado .ayuda-res .btn { margin-left: 6px; vertical-align: middle; }
+.sem-badge { font-family: var(--f-serif); font-size: 13px; font-weight: 400; font-variant: small-caps; letter-spacing: .06em; color: var(--suave); border: 1px solid var(--linea-fuerte); border-radius: 2px; padding: 1px 8px; vertical-align: middle; margin-left: 8px; font-variant-numeric: lining-nums; }

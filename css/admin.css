@@ -95,3 +95,6 @@
   .rev-usuario { width: 120px; }
 }
 @media (pointer: coarse) { .rev header .btn, .rev-usuario { min-height: 44px; } }
+.adm-tabla .n { text-align: right; font-variant-numeric: lining-nums tabular-nums; }
+.sem-nom { font-family: var(--f-titulo); font-size: 17px; font-variant-numeric: lining-nums; }
+.adm-tabla.tabla-ev th.n, .adm-tabla.tabla-ev td.n { text-align: right; }
