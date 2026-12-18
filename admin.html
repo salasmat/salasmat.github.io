@@ -8,8 +8,8 @@
 <link rel="icon" type="image/png" href="img/icono.png">
 <link rel="stylesheet" href="css/salas.css?v=10">
 <link rel="stylesheet" href="css/profesor.css?v=11">
-<link rel="stylesheet" href="css/admin.css?v=1">
-<link rel="stylesheet" href="css/acta.css?v=4">
+<link rel="stylesheet" href="css/admin.css?v=3">
+<link rel="stylesheet" href="css/acta.css?v=5">
 </head>
 <body>
 <header class="top membrete">
@@ -91,12 +91,17 @@
 
   <!-- Semestre -->
   <section id="v-semestre" class="adm-vista" hidden>
+    <div class="tarjeta adm-bloque">
+      <h2>Semestres</h2>
+      <p class="intro">Cada semestre guarda sus listas de curso y sus evaluaciones. Los profesores trabajan en el semestre actual; los demás quedan guardados y puedes volver a cualquiera cuando quieras.</p>
+      <div id="tablaSem"></div>
+    </div>
     <div class="tarjeta adm-bloque adm-angosto">
-      <h2>Semestre</h2>
-      <p class="intro">Las listas de curso pertenecen a un semestre. Al cambiarlo, los profesores dejan de ver los cursos del semestre anterior y se cargan las listas nuevas. Las evaluaciones ya hechas no se borran.</p>
+      <h2>Nuevo semestre</h2>
+      <p class="intro">Por ejemplo 2027-1, o 2026-2 PAE para un programa aparte. El nuevo pasa a ser el actual y el anterior queda guardado.</p>
       <form id="fSemestre" class="adm-sem-form">
-        <div class="campo"><label for="semNuevo">Semestre actual</label><input id="semNuevo" placeholder="2027-1" pattern="\d{4}-[12]" inputmode="numeric"></div>
-        <button type="submit" class="btn prim">Cambiar semestre</button>
+        <div class="campo"><label for="semNuevo">Nombre</label><input id="semNuevo" placeholder="2027-1" autocomplete="off" spellcheck="false" autocapitalize="characters"></div>
+        <button type="submit" class="btn prim">Crear y usar</button>
       </form>
     </div>
   </section>
@@ -107,13 +112,13 @@
 
 <script src="js/sorteo.js?v=6"></script>
 <script src="js/datos-ficticios.js?v=2"></script>
-<script src="js/datos.js?v=4"></script>
+<script src="js/datos.js?v=5"></script>
 <script src="js/config.js?v=2"></script>
 <script src="js/nube.js?v=2"></script>
-<script src="js/datos-nube.js?v=1"></script>
-<script src="js/sesion.js?v=2"></script>
+<script src="js/datos-nube.js?v=2"></script>
+<script src="js/sesion.js?v=3"></script>
 <script src="js/xlsx.js?v=1"></script>
 <script src="js/importar.js?v=1"></script>
-<script src="js/admin.js?v=2"></script>
+<script src="js/admin.js?v=3"></script>
 </body>
 </html>

@@ -7,7 +7,7 @@
 <link rel="icon" type="image/png" href="img/icono.png">
 <script>
   // Link corto del ayudante: …/#CODIGO abre la vista de la evaluación.
-  // Sin código, la portada es la entrada de los profesores.
+  // Sin código, es la entrada de la plataforma (profesores y administración).
   (function () {
     var c = decodeURIComponent(location.hash.slice(1)).replace(/[^A-Za-z0-9-]/g, '');
     location.replace(c ? 'ayudante.html#' + c : 'profesor.html');
@@ -15,6 +15,6 @@
 </script>
 </head>
 <body>
-<p><a href="profesor.html">Distribución de salas · Profesores</a></p>
+<p><a href="profesor.html">Entrar a Distribución de salas</a></p>
 </body>
 </html>
