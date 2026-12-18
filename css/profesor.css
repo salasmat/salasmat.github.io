@@ -227,6 +227,17 @@ a.btn { text-decoration: none; color: inherit; }
 body.arrastrando, body.arrastrando * { cursor: grabbing !important; user-select: none; }
 #lienzoRes .puesto.origen-arr { opacity: .35; }
 #lienzoRes .puesto.destino { outline: 3px solid var(--foco); outline-offset: 2px; z-index: 4; }
-.fantasma { position: fixed; left: 0; top: 0; z-index: 100; pointer-events: none; padding: 5px 10px; border-radius: var(--r2);
+.arrastre-fantasma { position: fixed; left: 0; top: 0; z-index: 100; pointer-events: none; padding: 5px 10px; border-radius: var(--r2);
   background: var(--tinta); color: var(--papel); font-size: 13px; font-weight: 600; white-space: nowrap; box-shadow: 0 8px 22px rgba(0, 0, 0, .22); }
 body.arrastrando #pestRes button[aria-selected="false"] { outline: 1px dashed var(--linea-fuerte); outline-offset: 2px; }
+
+/* ---------- acceso a administración (mismo formulario de entrada) ---------- */
+.acceso-otro { display: flex; flex-wrap: wrap; justify-content: center; align-items: baseline; gap: 2px 8px; margin-top: 6px; padding-top: 16px;
+  border-top: 1px solid var(--linea); font-size: 13.5px; color: var(--suave); text-align: center; }
+.enlace { border: 0; background: none; padding: 6px 2px; min-height: 32px; color: var(--acento); font: inherit; font-weight: 600; cursor: pointer;
+  text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--acento) 35%, transparent); text-underline-offset: 3px; }
+@media (hover: hover) and (pointer: fine) { .enlace:hover { text-decoration-color: currentColor; } }
+.enlace:focus-visible { outline: 2px solid var(--foco); outline-offset: 2px; border-radius: 2px; }
+.acceso-rotulo { margin: 0 0 -14px; text-align: center; font-family: var(--f-serif); font-variant: small-caps; text-transform: lowercase;
+  letter-spacing: .1em; color: var(--suave); font-size: 15px; }
+.acceso-adm h2 { color: var(--tinta); }
