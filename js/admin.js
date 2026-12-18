@@ -1,6 +1,6 @@
 /* =====================================================================
-   Panel de administración: listas de curso, cuentas de profesores y
-   semestre. Las planillas se leen en el navegador; a la base solo
+   Panel de administración (dentro de profesor.html, modo #admin):
+   listas de curso, cuentas de profesores y semestre. Las planillas se leen en el navegador; a la base solo
    llegan nombre, apellidos, rol y paralelo.
    ===================================================================== */
 (function () {
@@ -30,9 +30,9 @@
   }
 
   // ---------- pestañas ----------
-  $('#pestanas').addEventListener('click', e => {
+  $('#admPest').addEventListener('click', e => {
     const b = e.target.closest('[data-ver]'); if (!b) return;
-    document.querySelectorAll('#pestanas [data-ver]').forEach(x => x.setAttribute('aria-selected', String(x === b)));
+    document.querySelectorAll('#admPest [data-ver]').forEach(x => x.setAttribute('aria-selected', String(x === b)));
     document.querySelectorAll('.adm-vista').forEach(v => { v.hidden = v.id !== 'v-' + b.dataset.ver; });
   });
 
@@ -404,11 +404,9 @@
     cambiarA(s, true);
   });
 
-  // ---------- general ----------
-  window.addEventListener('unhandledrejection', e => { if (e.reason && e.reason.message && e.reason.estado !== 401) toast(e.reason.message); });
-
-  (async () => {
-    await S.Sesion.exigir({ admin: true });
-    try { await recargar(); } catch (e) { toast(e.message); }
-  })();
+  // ---------- arranque ----------
+  // Vive en profesor.html; lo arranca profesor.js cuando la página está en modo administración.
+  S.Admin = {
+    async iniciar() { try { await recargar(); } catch (e) { toast(e.message); } }
+  };
 })();

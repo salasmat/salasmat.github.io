@@ -675,7 +675,7 @@
       const a = POR_ID[asignacionDe(ARR.codigo)[ARR.pid]]; if (!a) { ARR = null; return; }
       ARR.activo = true;
       if (SEL) { SEL = null; const h = $('#ayudaSel'); if (h) h.textContent = ''; document.querySelectorAll('#lienzoRes .sel-origen').forEach(x => x.classList.remove('sel-origen')); }
-      const g = document.createElement('div'); g.className = 'fantasma'; g.textContent = a.nombre; document.body.appendChild(g); ARR.el = g;
+      const g = document.createElement('div'); g.className = 'arrastre-fantasma'; g.textContent = a.nombre; document.body.appendChild(g); ARR.el = g;
       document.body.classList.add('arrastrando');
       const o = document.querySelector(`#lienzoRes .puesto[data-id="${ARR.pid}"]`); if (o) o.classList.add('origen-arr');
     }
@@ -720,6 +720,8 @@
 
   (async () => {
     await S.Sesion.exigir();   // pide usuario y clave si hace falta
+    // La misma página sirve a la coordinación: en modo administración se abre ese panel.
+    if (S.Sesion.modo() === 'admin') { await S.Admin.iniciar(); return; }
     try { await verInicio(); } catch (e) { toast(e.message); }
   })();
 })();

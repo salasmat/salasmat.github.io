@@ -1,7 +1,9 @@
 /* =====================================================================
-   Entrada al sistema (profesores y administración).
-   S.Sesion.exigir({ admin }) muestra el formulario de acceso si hace
-   falta, obliga a cambiar la clave inicial y entrega el perfil.
+   Entrada al sistema (profesores y administración, en la misma página).
+   S.Sesion.exigir() muestra el formulario de acceso si hace falta,
+   obliga a cambiar la clave inicial y entrega el perfil. El modo de la
+   página va en el link: profesor.html (distribuciones) o
+   profesor.html#admin (administración).
    En modo de prueba (sin Supabase) entra directo con un usuario ficticio.
    ===================================================================== */
 (function () {
@@ -10,6 +12,17 @@
   const $ = s => document.querySelector(s);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const enLinea = () => !!(S.Nube && S.Nube.activa);
+
+  // ---------- modo de la página: distribuciones o administración ----------
+  const modo = () => (location.hash.toLowerCase() === '#admin' ? 'admin' : 'profesor');
+  function fijarModo(m) {
+    history.replaceState(null, '', location.pathname + location.search + (m === 'admin' ? '#admin' : ''));
+    const t = $('#titulo');
+    if (t) t.textContent = m === 'admin' ? 'Administración' : 'Distribución de salas';
+    document.title = 'Distribución de salas · ' + (m === 'admin' ? 'Administración' : 'Profesores');
+  }
+  function irA(m) { fijarModo(m); location.reload(); }
+  window.addEventListener('hashchange', () => location.reload());
 
   function mostrar(html) {
     const sec = $('#acceso');
@@ -20,7 +33,8 @@
   function ocultar() {
     const sec = $('#acceso');
     sec.hidden = true; sec.innerHTML = '';
-    document.querySelectorAll('main, .acceso-ocultar').forEach(el => { el.hidden = false; });
+    const m = modo();
+    document.querySelectorAll('main, .acceso-ocultar').forEach(el => { el.hidden = !!el.dataset.modo && el.dataset.modo !== m; });
   }
   function error(msg) {
     const p = $('#acceso .acceso-error');
@@ -32,34 +46,45 @@
   }
 
   // ---------- formulario de acceso ----------
+  // Un solo formulario: el de los profesores y, debajo, el acceso a administración.
   function pedirAcceso(motivo) {
     return new Promise(listo => {
-      mostrar(`<form class="tarjeta acceso-caja" id="fAcceso" novalidate>
-        <h2>Entrar</h2>
-        <p class="intro">Usa el usuario y la clave que te entregó la coordinación docente.</p>
-        <div class="campo"><label for="aUsuario">Usuario</label><input id="aUsuario" name="usuario" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="n.apellido" required></div>
-        <div class="campo"><label for="aClave">Clave</label><input id="aClave" name="clave" type="password" autocomplete="current-password" required></div>
-        <p class="acceso-error" role="alert"${motivo ? '' : ' hidden'}>${esc(motivo)}</p>
-        <button type="submit" class="btn prim">Entrar</button>
-        <p class="acceso-nota">¿Olvidaste la clave? Pide a la coordinación docente que la restablezca.</p>
-      </form>`);
-      const f = $('#fAcceso');
-      $('#aUsuario').focus();
-      f.addEventListener('submit', async e => {
-        e.preventDefault();
-        const u = f.usuario.value.trim(), c = f.clave.value;
-        if (!u) { error('Escribe tu usuario.'); f.usuario.focus(); return; }
-        if (!c) { error('Escribe tu clave.'); f.clave.focus(); return; }
-        error(''); ocupado(f, true, 'Entrando…');
-        try {
-          await S.Nube.entrar(u, c);
-          listo();
-        } catch (err) {
-          ocupado(f, false, 'Entrar');
-          error(err.message);
-          f.clave.select();
-        }
-      });
+      function pintar(msg) {
+        const adm = modo() === 'admin';
+        mostrar(`<form class="tarjeta acceso-caja${adm ? ' acceso-adm' : ''}" id="fAcceso" novalidate>
+          ${adm ? '<p class="acceso-rotulo">Coordinación docente</p>' : ''}
+          <h2>${adm ? 'Administración' : 'Entrar'}</h2>
+          <p class="intro">${adm ? 'Usa el usuario y la clave de administración.' : 'Usa el usuario y la clave que te entregó la coordinación docente.'}</p>
+          <div class="campo"><label for="aUsuario">Usuario</label><input id="aUsuario" name="usuario" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="${adm ? 'usuario de administración' : 'n.apellido'}" required></div>
+          <div class="campo"><label for="aClave">${adm ? 'Clave de administración' : 'Clave'}</label><input id="aClave" name="clave" type="password" autocomplete="current-password" required></div>
+          <p class="acceso-error" role="alert"${msg ? '' : ' hidden'}>${esc(msg)}</p>
+          <button type="submit" class="btn prim">${adm ? 'Entrar a administración' : 'Entrar'}</button>
+          ${adm ? '' : '<p class="acceso-nota">¿Olvidaste la clave? Pide a la coordinación docente que la restablezca.</p>'}
+          <div class="acceso-otro">
+            ${adm ? '<button type="button" class="enlace" id="aCambiar">← Volver a la entrada de profesores</button>'
+                   : '<span>¿Eres de la coordinación docente?</span><button type="button" class="enlace" id="aCambiar">Acceso a administración</button>'}
+          </div>
+        </form>`);
+        const f = $('#fAcceso');
+        $('#aUsuario').focus();
+        $('#aCambiar').addEventListener('click', () => { fijarModo(adm ? 'profesor' : 'admin'); pintar(''); });
+        f.addEventListener('submit', async e => {
+          e.preventDefault();
+          const u = f.usuario.value.trim(), c = f.clave.value;
+          if (!u) { error('Escribe tu usuario.'); f.usuario.focus(); return; }
+          if (!c) { error('Escribe tu clave.'); f.clave.focus(); return; }
+          error(''); ocupado(f, true, 'Entrando…');
+          try {
+            await S.Nube.entrar(u, c);
+            listo();
+          } catch (err) {
+            ocupado(f, false, adm ? 'Entrar a administración' : 'Entrar');
+            error(err.message);
+            f.clave.select();
+          }
+        });
+      }
+      pintar(motivo);
     });
   }
 
@@ -109,20 +134,23 @@
 
   async function salir() {
     if (enLinea()) await S.Nube.salir();
+    fijarModo('profesor');   // al salir se vuelve a la entrada general
     location.reload();
   }
 
   // Botones de la cabecera: Cambiar clave, Administración / Profesores, Salir.
-  function cabecera(perfil, opciones) {
+  function cabecera(perfil) {
     const caja = $('#usuario');
     if (!caja) return;
     const enlaces = [];
-    if (perfil.rol === 'admin' && !opciones.admin) enlaces.push('<a class="btn fantasma" href="admin.html">Administración</a>');
-    if (opciones.admin) enlaces.push('<a class="btn fantasma" href="profesor.html">Distribuciones</a>');
+    if (perfil.rol === 'admin') enlaces.push(modo() === 'admin'
+      ? '<button type="button" class="btn fantasma" data-modo-ir="profesor">Distribuciones</button>'
+      : '<button type="button" class="btn fantasma" data-modo-ir="admin">Administración</button>');
     caja.innerHTML = `<b>${esc(perfil.nombre)}</b>${enLinea() ? '' : '<span class="demo">datos de prueba</span>'}`;
     let menu = $('#menuCuenta');
     if (!menu) { menu = document.createElement('span'); menu.id = 'menuCuenta'; menu.className = 'menu-cuenta'; caja.after(menu); }
     menu.innerHTML = enlaces.join('') + (enLinea() ? '<button type="button" class="btn fantasma" id="btnClave">Cambiar clave</button><button type="button" class="btn fantasma" id="btnSalir">Salir</button>' : '');
+    menu.querySelectorAll('[data-modo-ir]').forEach(b => { b.onclick = () => irA(b.dataset.modoIr); });
     const bc = $('#btnClave'), bs = $('#btnSalir');
     if (bc) bc.onclick = async () => {
       const ok = await pedirClaveNueva(perfil, true);
@@ -134,31 +162,36 @@
 
   S.Sesion = {
     salir,
-    async exigir(opciones) {
-      opciones = opciones || {};
+    modo,
+    async exigir() {
+      fijarModo(modo());
       if (!enLinea()) {
-        const u = await S.Datos.usuario();
-        const perfil = Object.assign({ rol: opciones.admin ? 'admin' : 'profesor' }, u);
+        // Modo de prueba sin Supabase: entra directo y puede ver las dos partes.
+        const perfil = Object.assign({ rol: 'admin' }, await S.Datos.usuario());
         ocultar();
-        cabecera(perfil, opciones);
+        cabecera(perfil);
         return perfil;
       }
       let motivo = '', recien = false;
       for (;;) {
-        if (!S.Nube.haySesion()) { await pedirAcceso(motivo); recien = true; }
+        if (!S.Nube.haySesion()) { await pedirAcceso(motivo); recien = true; motivo = ''; }
         let perfil;
         try { perfil = await S.Datos.perfil(true); } catch (e) { await S.Nube.salir(); motivo = e.message; continue; }
         if (!perfil.activo) { await S.Nube.salir(); motivo = 'Esta cuenta está desactivada. Habla con la coordinación docente.'; continue; }
-        // Una sola entrada: cada cuenta termina en su página (la sesión sigue abierta).
-        if (opciones.admin && perfil.rol !== 'admin') { location.replace('profesor.html'); return new Promise(() => {}); }
+        if (modo() === 'admin' && perfil.rol !== 'admin') {
+          // Desde «Acceso a administración» con una cuenta de profesor: se rechaza.
+          if (recien) { await S.Nube.salir(); motivo = 'Esta cuenta no tiene acceso a administración. Si eres profesor, vuelve a la entrada de profesores.'; continue; }
+          fijarModo('profesor');   // link #admin con la sesión de un profesor: va a sus distribuciones
+        }
+        // La cuenta de administración que entra por el formulario de profesores llega a su panel.
+        if (recien && perfil.rol === 'admin') fijarModo('admin');
         if (perfil.debeCambiar) {
           await pedirClaveNueva(perfil, false);
           perfil = await S.Datos.perfil(true);
         }
         try { await S.Nube.rpc('registrar_acceso'); } catch (e) { /* no es grave */ }
-        if (recien && !opciones.admin && perfil.rol === 'admin') { location.replace('admin.html'); return new Promise(() => {}); }
         ocultar();
-        cabecera(perfil, opciones);
+        cabecera(perfil);
         return perfil;
       }
     }
