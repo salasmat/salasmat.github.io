@@ -45,7 +45,7 @@ La clave publicable es pública a propósito: la protegen las reglas de la base,
 
 1. Crea la cuenta en **github.com** con tu correo personal y activa la verificación en dos pasos (*Settings* → *Password and authentication*).
 2. *New repository* → nombre `salas-usm` → **Public** → *Create*.
-3. *Add file* → *Upload files* y arrastra **el contenido** de la carpeta del proyecto: `profesor.html`, `admin.html`, `ayudante.html`, `catalogo-salas.html`, `prueba-sorteo.html`, `README.md` y las carpetas `css`, `js` y `supabase`.
+3. *Add file* → *Upload files* y arrastra **el contenido** de la carpeta del proyecto: `index.html`, `profesor.html`, `ayudante.html`, `catalogo-salas.html`, `prueba-sorteo.html`, `README.md` y las carpetas `css`, `js` y `supabase`.
    **No subas** la carpeta `.claude` ni ningún Excel con alumnos. El repositorio no contiene datos de alumnos: esos viven solo en Supabase.
 4. *Settings* → *Pages* → *Source: Deploy from a branch* → *main* / *(root)* → *Save*. En un par de minutos queda en
    `https://TU-USUARIO.github.io/salas-usm/profesor.html`.
@@ -54,13 +54,13 @@ Links que vas a repartir:
 
 | Para | Link |
 |---|---|
-| Profesores | `https://TU-USUARIO.github.io/salas-usm/profesor.html` |
-| Administración | `https://TU-USUARIO.github.io/salas-usm/admin.html` |
+| Profesores | `https://TU-USUARIO.github.io/salas-usm/` |
+| Administración | la misma página, con *Acceso a administración* bajo el formulario (o directo: `https://TU-USUARIO.github.io/salas-usm/#admin`) |
 | Ayudantes | los genera cada evaluación al publicarla |
 
 ## 4. Primera carga (administración)
 
-1. Entra a `admin.html` con `admin.mat`.
+1. Entra a la página y, bajo el formulario, pulsa *Acceso a administración*; usa `admin.mat`.
 2. **Semestre:** revisa que diga el semestre correcto (por ejemplo `2027-1`).
 3. **Listas de curso:** arrastra los Excel de inscritos (uno por curso). Revisa cada tarjeta: curso, cantidad por paralelo y avisos. Luego *Cargar*.
 4. **Profesores:** sube un Excel con nombre y apellidos (o escríbelos, uno por línea), revisa los usuarios y *Crear cuentas*. Copia la tabla de usuarios y claves iniciales y entrégala a cada profesor. Al entrar por primera vez, cada uno elige su clave.
