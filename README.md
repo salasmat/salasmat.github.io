@@ -14,9 +14,9 @@ Al publicar una evaluación, el profesor ve el **código**, el **link directo** 
 
 ## Cómo funciona
 
-- **Administración** (`admin.html`): carga las listas de curso desde Excel, crea las cuentas de los profesores (usuario y clave inicial `n.apellido`, que deben cambiar al entrar) y maneja los **semestres**.
+- **Administración** (`admin.html`): carga las listas de curso desde Excel o pegándolas (un archivo por curso, un libro con varias hojas o una hoja con varios cursos; columnas en cualquier orden), las actualiza cuantas veces haga falta mostrando antes quién entra, quién sale y quién cambia de paralelo, crea las cuentas de los profesores (usuario y clave inicial `n.apellido`, que deben cambiar al entrar) y maneja los **semestres**.
 - **Semestres:** cada uno guarda sus listas y sus evaluaciones. Los profesores trabajan en el semestre actual; los demás quedan guardados y se puede volver a ellos. Un semestre se elimina solo desde el panel, sin poder hacerlo con el actual y escribiendo su nombre para confirmar. Nombres válidos: `2027-1`, `2027-2`, o con un programa aparte, como `2026-2 PAE`.
-- **Profesores** (`profesor.html`): asistente en seis pasos (Evaluación, Salas, Cursos, Mezcla, Alumnos, Resultado). Las reglas de mezcla se aplican siempre y no se muestran. Lista del curso en PDF y Excel, sin puestos.
+- **Profesores** (`profesor.html`): asistente en seis pasos (Evaluación, Salas, Cursos, Mezcla, Alumnos, Resultado). Las reglas de mezcla se aplican siempre y no se muestran. Lista del curso en PDF y Excel, una página u hoja por paralelo con la sala de cada alumno (sin puestos) y un resumen por sala. Si la lista del curso cambió después de hacer la distribución, el resultado lo avisa.
 - **Ayudantes** (`ayudante.html`): sala con los nombres, hora y término, buscador, reloj, proyección a pantalla completa e impresión. Abre 15 minutos antes del inicio y deja de funcionar al terminar el día siguiente. No recibe el rol ni las marcas «adelante».
 - **Catálogo de salas** (`catalogo-salas.html`): las 35 salas dibujadas, para revisar capacidades y opciones de uso.
 
@@ -33,8 +33,8 @@ Al publicar una evaluación, el profesor ve el **código**, el **link directo** 
 | `js/sesion.js` | Entrada, cambio de clave y salida. |
 | `js/nube.js`, `js/datos-nube.js`, `js/config.js` | Conexión con Supabase (solo la clave pública). |
 | `js/datos.js`, `js/datos-ficticios.js` | Modo de prueba sin conexión, con datos inventados. |
-| `js/xlsx.js`, `js/importar.js` | Lectura de los Excel. El RUT se descarta antes de enviar. |
-| `js/pdf-lista.js`, `js/excel-lista.js` | Lista del curso en PDF y Excel. |
+| `js/xlsx.js`, `js/importar.js` | Lectura de los Excel y de listas pegadas; comparación con la lista ya cargada. El RUT se descarta antes de enviar. |
+| `js/pdf-lista.js`, `js/excel-lista.js` | Lista del curso en PDF y Excel, por paralelo. |
 | `css/salas.css` | Colores, letras y medidas comunes. |
 | `css/acta.css` | Diseño «Acta», cargado al final de cada página. |
 | `supabase/esquema.sql` | Base de datos completa. Se puede volver a pegar entera en el SQL Editor de Supabase para aplicar cambios: no borra datos. |

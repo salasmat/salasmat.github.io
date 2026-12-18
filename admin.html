@@ -8,8 +8,8 @@
 <link rel="icon" type="image/png" href="img/icono.png">
 <link rel="stylesheet" href="css/salas.css?v=10">
 <link rel="stylesheet" href="css/profesor.css?v=11">
-<link rel="stylesheet" href="css/admin.css?v=3">
-<link rel="stylesheet" href="css/acta.css?v=5">
+<link rel="stylesheet" href="css/admin.css?v=4">
+<link rel="stylesheet" href="css/acta.css?v=6">
 </head>
 <body>
 <header class="top membrete">
@@ -42,7 +42,7 @@
       <div class="adm-cab">
         <div>
           <h2>Cargar listas de curso</h2>
-          <p class="intro">Un Excel por curso, como lo entrega el sistema de la universidad. Se leen en este computador: a la base solo llegan el nombre, el rol y el paralelo de cada alumno. El RUT, si viene, se descarta.</p>
+          <p class="intro">Excel como los entrega la universidad: un archivo por curso, un libro con una hoja por curso o por paralelo, o una sola hoja con todos los cursos. Las columnas pueden venir en cualquier orden; se usan el nombre, el rol, el curso y el paralelo, y lo demás se ignora. El RUT, si viene, se descarta. Para actualizar una lista, carga la nueva encima: antes de guardar verás quiénes entran, quiénes ya no están y quiénes cambian de paralelo.</p>
         </div>
         <span class="adm-sem" id="semCursos"></span>
       </div>
@@ -52,12 +52,26 @@
         <span><b>Elige los archivos</b> o arrástralos aquí</span>
         <small>.xlsx o .csv · puedes elegir varios a la vez</small>
       </label>
+      <details class="pegar-lista">
+        <summary>O pega la lista copiada desde Excel o desde una página</summary>
+        <div class="pegar-cuerpo">
+          <div class="campo pegar-curso">
+            <label for="cursoPegado">Curso (si no viene en lo pegado)</label>
+            <input id="cursoPegado" placeholder="MAT021" maxlength="12" spellcheck="false" autocomplete="off" autocapitalize="characters">
+          </div>
+          <div class="campo">
+            <label for="textoLista">Lista</label>
+            <textarea id="textoLista" rows="6" placeholder="Copia las filas con sus títulos (Nombre, Rol, Paralelo…) y pégalas aquí"></textarea>
+          </div>
+          <button type="button" class="btn" id="btnLeerPegado">Revisar lo pegado</button>
+        </div>
+      </details>
       <div id="revision"></div>
     </div>
 
     <div class="tarjeta adm-bloque">
       <h2>Cursos de este semestre</h2>
-      <p class="intro">Cada lista se carga una vez y se puede actualizar una vez más (por ejemplo, después del período de retiro). Al actualizar, quienes ya no aparecen dejan de estar disponibles para nuevas distribuciones.</p>
+      <p class="intro">Las listas se pueden actualizar cuantas veces haga falta (retiros, botón de pánico, cambios de paralelo). Cada alumno conserva su lugar en las distribuciones ya hechas; quienes ya no aparecen dejan de estar disponibles para las nuevas.</p>
       <div id="tablaCursos"></div>
     </div>
   </section>
@@ -76,7 +90,7 @@
         </label>
         <div class="campo">
           <label for="textoProf">O escríbelos aquí</label>
-          <textarea id="textoProf" rows="4" placeholder="Nicolás Soto Gómez&#10;María José Rojas Pérez"></textarea>
+          <textarea id="textoProf" rows="4" placeholder="Nicolás Soto Gómez&#10;maría josé rojas pérez&#10;PÉREZ SOTO, JUAN"></textarea>
           <button type="button" class="btn" id="btnLeerTexto">Revisar</button>
         </div>
       </div>
@@ -112,13 +126,13 @@
 
 <script src="js/sorteo.js?v=6"></script>
 <script src="js/datos-ficticios.js?v=2"></script>
-<script src="js/datos.js?v=5"></script>
+<script src="js/datos.js?v=6"></script>
 <script src="js/config.js?v=2"></script>
 <script src="js/nube.js?v=2"></script>
-<script src="js/datos-nube.js?v=2"></script>
+<script src="js/datos-nube.js?v=3"></script>
 <script src="js/sesion.js?v=3"></script>
 <script src="js/xlsx.js?v=1"></script>
-<script src="js/importar.js?v=1"></script>
-<script src="js/admin.js?v=3"></script>
+<script src="js/importar.js?v=3"></script>
+<script src="js/admin.js?v=5"></script>
 </body>
 </html>
