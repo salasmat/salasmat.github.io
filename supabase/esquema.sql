@@ -85,6 +85,19 @@ create table if not exists public.evaluaciones (
 );
 create index if not exists evaluaciones_autor on public.evaluaciones (autor);
 
+-- ---------- semestres (se guardan todos; uno es el actual, en ajustes) ----------
+-- Cursos, alumnos y evaluaciones llevan su semestre: cambiar de semestre no
+-- borra nada. Un semestre se elimina solo con admin_eliminar_semestre().
+create table if not exists public.semestres (
+  nombre text primary key,
+  creado timestamptz not null default now()
+);
+insert into public.semestres (nombre)
+  select semestre from public.ajustes where id = 1
+  union select semestre from public.cursos
+  union select semestre from public.evaluaciones
+on conflict (nombre) do nothing;
+
 -- =====================================================================
 -- Funciones de apoyo (quién es quién)
 -- =====================================================================
@@ -108,6 +121,7 @@ alter table public.perfiles enable row level security;
 alter table public.cursos enable row level security;
 alter table public.alumnos enable row level security;
 alter table public.evaluaciones enable row level security;
+alter table public.semestres enable row level security;
 
 drop policy if exists ajustes_leer on public.ajustes;
 create policy ajustes_leer on public.ajustes for select to authenticated using (true);
@@ -137,7 +151,8 @@ create policy ev_borrar on public.evaluaciones for delete to authenticated
   using (public.puede_usar() and (autor = auth.uid() or public.es_admin()));
 
 -- Nadie anónimo toca las tablas; el ayudante solo usa vista_ayudante().
-revoke all on public.ajustes, public.perfiles, public.cursos, public.alumnos, public.evaluaciones from anon;
+revoke all on public.ajustes, public.perfiles, public.cursos, public.alumnos, public.evaluaciones, public.semestres from anon;
+revoke all on public.semestres from authenticated;
 revoke insert, update, delete on public.ajustes, public.perfiles, public.cursos, public.alumnos from authenticated;
 -- Permisos explícitos: el proyecto puede crearse sin «acceso automático a tablas nuevas».
 grant usage on schema public to anon, authenticated;
@@ -273,12 +288,59 @@ begin
   update public.perfiles set activo = p_activo where usuario = lower(trim(p_usuario)) and id <> auth.uid();
 end; $$;
 
+-- Elimina la cuenta de un profesor, con sus evaluaciones (para cuentas de prueba).
+create or replace function public.admin_eliminar_cuenta(p_usuario text) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare v_id uuid; v_rol text; v_ev int;
+begin
+  if not public.es_admin() then raise exception 'Solo el administrador puede eliminar cuentas'; end if;
+  select id, rol into v_id, v_rol from public.perfiles where usuario = lower(trim(p_usuario));
+  if v_id is null then raise exception 'No existe el usuario %', p_usuario; end if;
+  if v_id = auth.uid() or v_rol = 'admin' then raise exception 'La cuenta de administración no se puede eliminar'; end if;
+  select count(*) into v_ev from public.evaluaciones where autor = v_id;
+  delete from auth.users where id = v_id;   -- se lleva el perfil y sus evaluaciones
+  return jsonb_build_object('evaluaciones', v_ev);
+end; $$;
+
 create or replace function public.admin_semestre(p_semestre text) returns void
 language plpgsql security definer set search_path = '' as $$
 begin
   if not public.es_admin() then raise exception 'Solo el administrador puede hacer esto'; end if;
-  if p_semestre !~ '^\d{4}-[12]$' then raise exception 'Escribe el semestre como 2027-1 o 2027-2'; end if;
+  p_semestre := upper(regexp_replace(trim(coalesce(p_semestre, '')), '\s+', ' ', 'g'));
+  if p_semestre !~ '^\d{4}-[12]( [A-Z]{2,10})?$' then raise exception 'Escribe el semestre como 2027-1, 2027-2 o 2026-2 PAE'; end if;
+  insert into public.semestres (nombre) values (p_semestre) on conflict (nombre) do nothing;
   update public.ajustes set semestre = p_semestre where id = 1;
+end; $$;
+
+-- Todos los semestres guardados, con lo que tiene cada uno.
+create or replace function public.admin_semestres() returns jsonb
+language plpgsql stable security definer set search_path = '' as $$
+declare v_sem text := (select semestre from public.ajustes where id = 1);
+begin
+  if not public.es_admin() then raise exception 'Solo el administrador puede ver esto'; end if;
+  return coalesce((select jsonb_agg(jsonb_build_object('nombre', s.nombre, 'actual', s.nombre = v_sem, 'creado', s.creado,
+      'cursos', (select count(*) from public.cursos c where c.semestre = s.nombre),
+      'alumnos', (select count(*) from public.alumnos a where a.semestre = s.nombre and a.activo),
+      'evaluaciones', (select count(*) from public.evaluaciones e where e.semestre = s.nombre))
+      order by s.nombre = v_sem desc, s.creado desc)
+    from (select nombre, creado from public.semestres
+          union select v_sem, now() where not exists (select 1 from public.semestres where nombre = v_sem)) s), '[]'::jsonb);
+end; $$;
+
+-- Elimina un semestre que no sea el actual, con sus listas y evaluaciones.
+create or replace function public.admin_eliminar_semestre(p_semestre text) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare v_ev int; v_al int; v_cu int;
+begin
+  if not public.es_admin() then raise exception 'Solo el administrador puede hacer esto'; end if;
+  if p_semestre = (select semestre from public.ajustes where id = 1) then
+    raise exception 'No se puede eliminar el semestre actual: cambia a otro primero';
+  end if;
+  delete from public.evaluaciones where semestre = p_semestre; get diagnostics v_ev = row_count;
+  delete from public.alumnos where semestre = p_semestre; get diagnostics v_al = row_count;
+  delete from public.cursos where semestre = p_semestre; get diagnostics v_cu = row_count;
+  delete from public.semestres where nombre = p_semestre;
+  return jsonb_build_object('evaluaciones', v_ev, 'alumnos', v_al, 'cursos', v_cu);
 end; $$;
 
 -- ---------- listas de curso ----------
@@ -336,8 +398,9 @@ begin
   if not public.es_admin() then raise exception 'Solo el administrador puede ver esto'; end if;
   return jsonb_build_object(
     'semestre', v_sem,
-    'profesores', coalesce((select jsonb_agg(jsonb_build_object('usuario', usuario, 'nombre', nombre, 'rol', rol,
-        'pendiente', debe_cambiar_clave, 'activo', activo, 'ultimo', ultimo_acceso) order by nombre) from public.perfiles), '[]'::jsonb),
+    'profesores', coalesce((select jsonb_agg(jsonb_build_object('usuario', p.usuario, 'nombre', p.nombre, 'rol', p.rol,
+        'pendiente', p.debe_cambiar_clave, 'activo', p.activo, 'ultimo', p.ultimo_acceso,
+        'evaluaciones', (select count(*) from public.evaluaciones e where e.autor = p.id)) order by p.nombre) from public.perfiles p), '[]'::jsonb),
     'cursos', coalesce((select jsonb_agg(jsonb_build_object('codigo', c.codigo, 'cargas', c.cargas, 'actualizado', c.actualizado,
         'alumnos', (select count(*) from public.alumnos a where a.semestre = c.semestre and a.curso = c.codigo and a.activo),
         'paralelos', (select jsonb_object_agg(paralelo, n) from (select paralelo, count(*) n from public.alumnos a
@@ -432,11 +495,13 @@ grant execute on function public.semestre_actual() to authenticated;
 revoke all on function public.es_admin(), public.puede_usar(), public.mi_perfil(), public.registrar_acceso(),
   public.cambiar_clave(text), public.admin_crear_profesor(text, text, text), public.admin_restablecer_clave(text, text),
   public.admin_activar(text, boolean), public.admin_semestre(text), public.admin_cargar_curso(text, jsonb, boolean),
+  public.admin_semestres(), public.admin_eliminar_semestre(text), public.admin_eliminar_cuenta(text),
   public.admin_resumen(), public.resumen_cursos(), public.historial_repartos(text[], uuid), public.nuevo_codigo(), public.ev_proteger()
   from public, anon;
 grant execute on function public.es_admin(), public.puede_usar(), public.mi_perfil(), public.registrar_acceso(),
   public.cambiar_clave(text), public.admin_crear_profesor(text, text, text), public.admin_restablecer_clave(text, text),
   public.admin_activar(text, boolean), public.admin_semestre(text), public.admin_cargar_curso(text, jsonb, boolean),
+  public.admin_semestres(), public.admin_eliminar_semestre(text), public.admin_eliminar_cuenta(text),
   public.admin_resumen(), public.resumen_cursos(), public.historial_repartos(text[], uuid)
   to authenticated;
 revoke all on function public.vista_ayudante(text) from public;
