@@ -1,0 +1,696 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Guía de uso · Distribución de salas</title>
+<meta name="description" content="Cómo usar el sistema de distribución de salas del Departamento de Matemática, Campus Vitacura.">
+<link rel="icon" href="../img/icono.png">
+<style>
+  :root {
+    color-scheme: light;
+    --papel: #f8f6f1; --superficie: #fffefb; --superficie-2: #f3f0e8;
+    --tinta: #1b1a17; --suave: #57544c; --tenue: #6c685e;
+    --linea: #e2ddd1; --linea-fuerte: #c9c2b2;
+    --acento: #123f70; --acento-hover: #0d3159; --acento-suave: #e7edf4;
+    --oro: #b8861f; --foco: #1f6fc0;
+    --ok: #1d6a44; --ok-bg: #e4f0e8; --mal: #a3301d; --mal-bg: #f8e7e2; --aviso: #925400; --aviso-bg: #fbf0db;
+    --f-texto: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+    --f-titulo: "Sitka Heading", "Sitka Text", "Palatino Linotype", "Book Antiqua", Palatino, "Iowan Old Style", Georgia, serif;
+    --f-serif: "Sitka Text", "Palatino Linotype", "Book Antiqua", Palatino, "Iowan Old Style", Georgia, serif;
+    --f-num: Bahnschrift, "DIN Alternate", "Roboto Condensed", "Arial Narrow", sans-serif;
+    --ease: cubic-bezier(0.23, 1, 0.32, 1);
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; scroll-padding-top: 20px; }
+  body { margin: 0; background: var(--papel); color: var(--tinta); font: 16px/1.6 var(--f-texto); -webkit-font-smoothing: antialiased; }
+  img { max-width: 100%; display: block; }
+  a { color: var(--acento); text-underline-offset: 3px; }
+  :focus-visible { outline: 2px solid var(--foco); outline-offset: 2px; }
+  b, strong { font-weight: 600; }
+
+  /* Membrete, igual al de la plataforma */
+  .membrete { max-width: 1180px; margin: 0 auto; padding: 22px 28px 0; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 16px; }
+  .mem-lado { font-family: var(--f-serif); font-style: italic; font-size: 14.5px; line-height: 1.35; color: var(--suave); }
+  .mem-centro { text-align: center; }
+  .mem-centro img { width: 60px; margin: 0 auto 6px; }
+  .mem-centro .t { font-family: var(--f-titulo); font-size: 19px; font-weight: 600; }
+  .mem-centro .sub { font-family: var(--f-serif); font-variant: small-caps; text-transform: lowercase; letter-spacing: .08em; font-size: 13.5px; color: var(--suave); }
+  .mem-der { text-align: right; }
+  .mem-der a { font-size: 14.5px; text-decoration: none; color: var(--tinta); }
+  .mem-der a:hover { text-decoration: underline; }
+  .filete { max-width: 1124px; margin: 18px auto 0; border: 0; border-top: 3px double var(--tinta); }
+
+  /* Portada */
+  .portada { max-width: 1180px; margin: 0 auto; padding: 46px 28px 10px; display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 48px; align-items: end; }
+  .portada .rotulo { font-family: var(--f-serif); font-variant: small-caps; text-transform: lowercase; letter-spacing: .1em; color: var(--oro); font-size: 15px; }
+  .portada h1 { font-family: var(--f-titulo); font-weight: 600; font-size: clamp(34px, 4.4vw, 52px); line-height: 1.05; margin: 6px 0 16px; letter-spacing: -.01em; text-wrap: balance; }
+  .portada p.lead { font-family: var(--f-serif); font-size: 18.5px; line-height: 1.55; color: var(--suave); margin: 0; max-width: 60ch; }
+  .direcciones { border-top: 1px solid var(--tinta); }
+  .dir { display: grid; grid-template-columns: 1fr auto; gap: 4px 16px; padding: 14px 0; border-bottom: 1px solid var(--linea); }
+  .dir .q { font-family: var(--f-serif); font-variant: small-caps; text-transform: lowercase; letter-spacing: .07em; font-size: 14px; color: var(--suave); }
+  .dir a { font-family: var(--f-num); font-size: 19px; text-decoration: none; color: var(--acento); grid-column: 1; }
+  .dir a:hover { text-decoration: underline; }
+  .dir span.d { grid-column: 1; font-size: 14px; color: var(--tenue); }
+
+  /* Cuerpo: índice + contenido */
+  .cuerpo { max-width: 1180px; margin: 0 auto; padding: 36px 28px 40px; display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 52px; }
+  .indice { position: sticky; top: 20px; align-self: start; font-size: 14.5px; }
+  .indice .tit { font-family: var(--f-serif); font-variant: small-caps; text-transform: lowercase; letter-spacing: .08em; color: var(--suave); font-size: 14px; padding-bottom: 8px; border-bottom: 1px solid var(--tinta); }
+  .indice ol { list-style: none; margin: 0; padding: 0; }
+  .indice li a { display: grid; grid-template-columns: 32px 1fr; padding: 9px 0; border-bottom: 1px solid var(--linea); color: var(--tinta); text-decoration: none; }
+  .indice li a span { font-family: var(--f-serif); color: var(--tenue); }
+  .indice li a:hover { color: var(--acento); }
+  .indice li a.activo { color: var(--acento); font-weight: 600; }
+  .indice li a.activo span { color: var(--oro); }
+  .controles { display: flex; gap: 8px; margin-top: 18px; flex-wrap: wrap; }
+
+  .btn { font: 500 14px/1 var(--f-texto); min-height: 36px; padding: 0 14px; border: 1px solid var(--linea-fuerte); background: var(--superficie); color: var(--tinta); border-radius: 2px; cursor: pointer; transition: background-color 160ms ease, transform 140ms var(--ease); }
+  .btn:hover { background: var(--superficie-2); }
+  .btn:active { transform: scale(0.97); }
+
+  section.cap { margin-bottom: 56px; }
+  .cap-cab { display: flex; align-items: baseline; gap: 14px; border-bottom: 1px solid var(--tinta); padding-bottom: 10px; margin-bottom: 18px; }
+  .cap-cab .num { font-family: var(--f-titulo); font-size: 30px; color: var(--oro); font-weight: 600; }
+  .cap-cab h2 { font-family: var(--f-titulo); font-weight: 600; font-size: 30px; margin: 0; line-height: 1.15; }
+  .cap > p.intro { font-family: var(--f-serif); font-size: 17px; line-height: 1.6; color: var(--suave); margin: 0 0 20px; max-width: 70ch; }
+
+  /* Recuadros desplegables */
+  details.caja { background: var(--superficie); border: 1px solid var(--linea); border-radius: 3px; margin-bottom: 10px; }
+  details.caja[open] { border-color: var(--linea-fuerte); }
+  details.caja > summary { list-style: none; cursor: pointer; display: grid; grid-template-columns: 44px minmax(0, 1fr) 22px; gap: 4px 12px; align-items: center; padding: 16px 20px; border-radius: 3px; transition: background-color 160ms ease; }
+  details.caja > summary::-webkit-details-marker { display: none; }
+  details.caja > summary:hover { background: var(--superficie-2); }
+  summary .n { font-family: var(--f-serif); font-size: 17px; color: var(--tenue); grid-row: 1 / span 2; align-self: start; padding-top: 1px; }
+  details.caja[open] > summary .n { color: var(--oro); }
+  summary .t { font-family: var(--f-titulo); font-weight: 600; font-size: 19.5px; line-height: 1.3; }
+  summary .d { grid-column: 2; font-size: 14.5px; color: var(--suave); line-height: 1.45; }
+  summary .flecha { grid-column: 3; grid-row: 1 / span 2; width: 22px; height: 22px; color: var(--tenue); transition: transform 220ms var(--ease); }
+  details.caja[open] > summary .flecha { transform: rotate(180deg); }
+  .caja-cuerpo { padding: 4px 20px 22px 76px; }
+  .caja-cuerpo > *:first-child { margin-top: 0; }
+  .caja-cuerpo p { margin: 0 0 12px; max-width: 72ch; }
+  .caja-cuerpo ol, .caja-cuerpo ul { margin: 0 0 14px; padding-left: 20px; max-width: 72ch; }
+  .caja-cuerpo li { margin-bottom: 6px; }
+  .caja-cuerpo li::marker { color: var(--tenue); }
+  .caja-cuerpo h4 { font-family: var(--f-serif); font-variant: small-caps; text-transform: lowercase; letter-spacing: .07em; font-weight: 400; color: var(--suave); font-size: 15px; margin: 20px 0 8px; }
+
+  .boton { display: inline-block; font: 600 13.5px/1 var(--f-texto); padding: 5px 8px; border: 1px solid var(--linea-fuerte); border-radius: 2px; background: var(--superficie); white-space: nowrap; }
+  .boton.p { background: var(--acento); border-color: var(--acento); color: #fff; }
+  code, .mono { font-family: var(--f-num); font-size: 15.5px; letter-spacing: .02em; }
+
+  /* Notas */
+  .nota { border-left: 3px solid var(--acento); background: var(--acento-suave); padding: 12px 16px; margin: 14px 0; font-size: 15px; max-width: 72ch; }
+  .nota.oro { border-color: var(--oro); background: var(--aviso-bg); }
+  .nota.ok { border-color: var(--ok); background: var(--ok-bg); }
+  .nota b:first-child { display: block; margin-bottom: 2px; }
+
+  /* Pantallazos */
+  figure.foto { margin: 16px 0 18px; }
+  figure.foto button { display: block; width: 100%; padding: 0; border: 1px solid var(--linea-fuerte); border-radius: 3px; background: var(--superficie); cursor: zoom-in; overflow: hidden; box-shadow: 0 1px 0 rgba(27,26,23,.04), 0 10px 28px -18px rgba(27,26,23,.35); }
+  figure.foto button img { width: 100%; height: auto; }
+  figure.foto.recorte button { max-height: 460px; }
+  figure.foto.recorte button img { object-fit: cover; object-position: top; max-height: 460px; }
+  figure.foto.angosta { max-width: 760px; }
+  figure.foto figcaption { font-family: var(--f-serif); font-style: italic; font-size: 14px; color: var(--tenue); margin-top: 8px; }
+
+  /* Dos columnas: texto + foto */
+  .lado { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 28px; align-items: start; }
+  .lado figure.foto { margin-top: 0; }
+
+  /* Lista "qué ve / qué no ve" */
+  .dos { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 8px 0 14px; }
+  .dos > div { border: 1px solid var(--linea); border-top: 2px solid var(--ok); padding: 12px 16px; background: var(--papel); }
+  .dos > div.no { border-top-color: var(--mal); }
+  .dos h5 { margin: 0 0 6px; font-family: var(--f-serif); font-variant: small-caps; text-transform: lowercase; letter-spacing: .07em; font-weight: 400; font-size: 15px; }
+  .dos ul { margin: 0; padding-left: 18px; font-size: 15px; }
+
+  /* Línea de tiempo del link de ayudantes */
+  .tiempo { display: grid; grid-template-columns: repeat(3, 1fr); border: 1px solid var(--linea); margin: 10px 0 16px; background: var(--papel); }
+  .tiempo div { padding: 12px 14px; border-right: 1px solid var(--linea); font-size: 14.5px; }
+  .tiempo div:last-child { border-right: 0; }
+  .tiempo b { display: block; font-family: var(--f-num); font-weight: 400; font-size: 18px; color: var(--acento); }
+
+  /* Reproducción de una página del PDF */
+  .hoja-pdf { width: 100%; max-width: 430px; aspect-ratio: 595 / 842; background: #fff; border: 1px solid var(--linea-fuerte); box-shadow: 0 14px 30px -20px rgba(0,0,0,.45); padding: 7% 8% 6%; font-family: Helvetica, Arial, sans-serif; color: #111; display: flex; flex-direction: column; font-size: 9.5px; }
+  .hoja-pdf .h1 { color: #999; font-size: 8px; }
+  .hoja-pdf .h2 { color: #444; font-size: 10.5px; margin-top: 4px; }
+  .hoja-pdf .h3 { font-size: 17px; font-weight: 700; margin-top: 6px; }
+  .hoja-pdf .h4 { color: #444; font-size: 9.5px; margin-top: 2px; padding-bottom: 7px; border-bottom: 1px solid #000; }
+  .hoja-pdf table { width: 100%; border-collapse: collapse; margin-top: 12px; }
+  .hoja-pdf th { text-align: left; font-size: 7.5px; color: #666; padding-bottom: 3px; border-bottom: 1px solid #888; }
+  .hoja-pdf td { padding: 3.5px 0; border-bottom: .5px solid #ddd; white-space: nowrap; }
+  .hoja-pdf td:first-child { color: #666; width: 22px; }
+  .hoja-pdf td:last-child { width: 64px; }
+  .hoja-pdf td.s { font-weight: 700; }
+  .hoja-pdf .pie { margin-top: auto; border-top: .5px solid #bbb; padding-top: 5px; display: flex; justify-content: space-between; color: #888; font-size: 7.5px; }
+  .pdf-lado { display: grid; grid-template-columns: 400px minmax(0, 1fr); gap: 28px; align-items: start; }
+
+  /* Preguntas */
+  .faq details { border-bottom: 1px solid var(--linea); }
+  .faq summary { cursor: pointer; padding: 14px 0; font-weight: 600; list-style: none; display: flex; justify-content: space-between; gap: 16px; }
+  .faq summary::-webkit-details-marker { display: none; }
+  .faq summary::after { content: "+"; font-family: var(--f-num); font-weight: 400; font-size: 20px; line-height: 1; color: var(--tenue); }
+  .faq details[open] summary::after { content: "–"; }
+  .faq details p { margin: -4px 0 16px; color: var(--suave); max-width: 72ch; }
+
+  .firma { text-align: center; font-size: 13.5px; color: var(--suave); padding: 10px 0 40px; }
+  .firma span { font-family: var(--f-serif); font-style: italic; }
+
+  /* Ampliar pantallazo */
+  dialog.zoom { border: 0; padding: 0; background: transparent; max-width: 96vw; max-height: 94vh; }
+  dialog.zoom::backdrop { background: rgba(20, 20, 18, .78); }
+  dialog.zoom img { max-width: 96vw; max-height: 88vh; width: auto; border-radius: 3px; box-shadow: 0 20px 60px rgba(0,0,0,.5); }
+  dialog.zoom p { color: #f1efe8; font-family: var(--f-serif); font-style: italic; text-align: center; margin: 10px 0 0; font-size: 14px; }
+  dialog.zoom[open] { animation: entra 220ms var(--ease); }
+  @keyframes entra { from { opacity: 0; transform: scale(.97); } }
+
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+    dialog.zoom[open] { animation: none; }
+    * { transition: none !important; }
+  }
+  @media (max-width: 980px) {
+    .cuerpo { grid-template-columns: 1fr; gap: 24px; }
+    .indice { position: static; }
+    .portada { grid-template-columns: 1fr; gap: 28px; }
+    .lado, .pdf-lado { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 640px) {
+    .membrete { grid-template-columns: 1fr; text-align: center; }
+    .mem-lado, .mem-der { display: none; }
+    .caja-cuerpo { padding: 4px 16px 20px; }
+    details.caja > summary { grid-template-columns: 34px minmax(0,1fr) 20px; padding: 14px 16px; }
+    .dos, .tiempo { grid-template-columns: 1fr; }
+    .tiempo div { border-right: 0; border-bottom: 1px solid var(--linea); }
+  }
+  @media print {
+    body { background: #fff; }
+    .indice, .controles, .mem-der { display: none; }
+    .cuerpo { grid-template-columns: 1fr; }
+    details.caja, figure.foto { break-inside: avoid; }
+    figure.foto button { box-shadow: none; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="membrete">
+    <div class="mem-lado">Universidad Técnica<br>Federico Santa María</div>
+    <div class="mem-centro">
+      <img src="../img/escudo-usm.png" alt="Escudo de la Universidad Técnica Federico Santa María" width="60" height="60">
+      <div class="t">Distribución de salas</div>
+      <div class="sub">Departamento de Matemática · Vitacura</div>
+    </div>
+    <div class="mem-der"><a href="../">Ir a la plataforma →</a></div>
+  </div>
+  <hr class="filete">
+</header>
+
+<main>
+  <div class="portada">
+    <div>
+      <div class="rotulo">Guía de uso para profesores</div>
+      <h1>Cómo distribuir a los alumnos en las salas de un certamen</h1>
+      <p class="lead">El sistema arma la ubicación de cada alumno en las salas de la evaluación, separa a quienes probablemente se conocen y entrega a los ayudantes un plano listo para proyectar. Esta guía muestra cómo usarlo, qué ven los ayudantes y cómo se mantiene al día durante el semestre.</p>
+    </div>
+    <div class="direcciones" aria-label="Direcciones del sistema">
+      <div class="dir"><span class="q">Profesores y coordinación</span><a href="https://salasmat.github.io/">salasmat.github.io</a><span class="d">Con usuario y clave.</span></div>
+      <div class="dir"><span class="q">Ayudantes</span><a href="https://salasmat.github.io/ayudantes">salasmat.github.io/ayudantes</a><span class="d">Sin cuenta: solo con el código de la evaluación.</span></div>
+    </div>
+  </div>
+
+  <div class="cuerpo">
+    <nav class="indice" aria-label="Índice">
+      <div class="tit">Contenido</div>
+      <ol>
+        <li><a href="#para-que"><span>I.</span>Para qué sirve</a></li>
+        <li><a href="#empezar"><span>II.</span>Antes de empezar</a></li>
+        <li><a href="#paso-a-paso"><span>III.</span>Crear una distribución</a></li>
+        <li><a href="#publicar"><span>IV.</span>Publicar y descargar</a></li>
+        <li><a href="#ayudantes"><span>V.</span>Qué ven los ayudantes</a></li>
+        <li><a href="#semestre"><span>VI.</span>Durante el semestre</a></li>
+        <li><a href="#mantencion"><span>VII.</span>Mantención</a></li>
+        <li><a href="#preguntas"><span>VIII.</span>Preguntas frecuentes</a></li>
+      </ol>
+      <div class="controles">
+        <button type="button" class="btn" id="abrirTodo">Abrir todo</button>
+        <button type="button" class="btn" id="cerrarTodo">Cerrar todo</button>
+      </div>
+    </nav>
+
+    <div class="contenido">
+
+      <!-- I -->
+      <section class="cap" id="para-que">
+        <div class="cap-cab"><span class="num">I.</span><h2>Para qué sirve</h2></div>
+        <p class="intro">Un certamen con varios paralelos en varias salas exige decidir quién se sienta dónde, avisar a cada alumno y que los ayudantes lo hagan cumplir. El sistema resuelve esas tres cosas.</p>
+
+        <details class="caja" open>
+          <summary><span class="n">1</span><span class="t">Qué hace el sistema</span><span class="d">Sortea los puestos, los muestra en un plano y los comparte con los ayudantes.</span><svg class="flecha" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M5 8l5 5 5-5"/></svg></summary>
+          <div class="caja-cuerpo">
+            <ul>
+              <li><b>Ubica a cada alumno</b> en una silla concreta de las salas que elijas, respetando las sillas que quieras dejar vacías (una por medio, fila por medio, columnas de la pared…).</li>
+              <li><b>Separa a quienes probablemente se conocen.</b> Las reglas para mezclar se aplican solas: no hay nada que configurar.</li>
+              <li><b>Entrega un código para los ayudantes</b> con el plano de cada sala, la hora y un buscador de alumnos, listo para proyectar en la sala.</li>
+              <li><b>Genera la lista del curso</b> en PDF y Excel, ordenada por paralelo, con la sala de cada alumno.</li>
+            </ul>
+            <figure class="foto recorte">
+              <button type="button" data-zoom><img src="img/11-ayudante-vista.jpg" alt="Vista de los ayudantes: plano de la sala A112 con el nombre de cada alumno en su silla, la hora y un buscador" loading="lazy" width="2880" height="1800"></button>
+              <figcaption>El resultado, tal como lo ven los ayudantes en la sala. Todos los nombres de esta guía son ficticios.</figcaption>
+            </figure>
+          </div>
+        </details>
+
+        <details class="caja">
+          <summary><span class="n">2</span><span class="t">Quién hace qué</span><span class="d">Coordinación, profesores y ayudantes tienen tareas distintas.</span><svg class="flecha" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M5 8l5 5 5-5"/></svg></summary>
+          <div class="caja-cuerpo">
+            <ul>
+              <li><b>Coordinación docente</b>: carga las listas de curso del semestre (desde Excel), crea las cuentas de los profesores y mantiene las listas al día.</li>
+              <li><b>Profesores</b>: crean la distribución de cada evaluación, la publican y envían el código a sus ayudantes. Cualquier profesor puede usar cualquier curso del departamento.</li>
+              <li><b>Ayudantes</b>: no tienen cuenta. Con el código ven el plano y lo proyectan o imprimen el día de la evaluación.</li>
+            </ul>
+          </div>
+        </details>
+      </section>
+
+      <!-- II -->
+      <section class="cap" id="empezar">
+        <div class="cap-cab"><span class="num">II.</span><h2>Antes de empezar</h2></div>
+
+        <details class="caja">
+          <summary><span class="n">1</span><span class="t">Tu cuenta</span><span class="d">Usuario, primera clave y qué hacer si la olvidas.</span><svg class="flecha" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M5 8l5 5 5-5"/></svg></summary>
+          <div class="caja-cuerpo lado">
+            <div>
+              <ol>
+                <li>Entra a <a href="https://salasmat.github.io/">salasmat.github.io</a>.</li>
+                <li>Tu usuario es la <b>inicial de tu nombre, un punto y tu primer apellido</b>, sin tildes. Por ejemplo, Carolina Fuentealba entra como <code>c.fuentealba</code>.</li>
+                <li>La primera vez, la clave es igual al usuario. El sistema te pedirá elegir una propia antes de seguir.</li>
+              </ol>
+              <div class="nota"><b>¿Olvidaste tu clave?</b>Pídele a la coordinación docente que la restablezca. Vuelve a ser igual a tu usuario y al entrar eliges una nueva.</div>
+            </div>
+            <figure class="foto">
+              <button type="button" data-zoom><img src="img/01-entrar.jpg" alt="Pantalla de entrada con usuario y clave" loading="lazy" width="2560" height="1600"></button>
+              <figcaption>Entrada de la plataforma.</figcaption>
+            </figure>
+          </div>
+        </details>
+
+        <details class="caja">
+          <summary><span class="n">2</span><span class="t">Tus evaluaciones</span><span class="d">La lista de distribuciones guardadas y publicadas del semestre.</span><svg class="flecha" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M5 8l5 5 5-5"/></svg></summary>
+          <div class="caja-cuerpo">
+            <p>Al entrar ves tus evaluaciones del semestre actual. Desde aquí puedes:</p>
+            <ul>
+              <li><span class="boton p">Nueva distribución</span> para empezar una evaluación desde cero.</li>
+              <li><span class="boton">Abrir</span> para revisar o cambiar una ya hecha.</li>
+              <li><span class="boton">Duplicar</span> para el certamen siguiente del mismo curso: copia las salas y las opciones, y hace un sorteo nuevo.</li>
+            </ul>
+            <figure class="foto">
+              <button type="button" data-zoom><img src="img/02-evaluaciones.jpg" alt="Lista de evaluaciones con los botones Abrir, Duplicar y Eliminar" loading="lazy" width="2560" height="1600"></button>
+              <figcaption>Inicio del profesor.</figcaption>
+            </figure>
+          </div>
+        </details>
+      </section>
+
+      <!-- III -->
+      <section class="cap" id="paso-a-paso">
+        <div class="cap-cab"><span class="num">III.</span><h2>Crear una distribución</h2></div>
+        <p class="intro">El asistente tiene seis pasos. Puedes volver atrás cuando quieras: todo se guarda solo y, si cambias algo, el sorteo se rehace al llegar al resultado.</p>
+
+        <details class="caja">
+          <summary><span class="n">I</span><span class="t">Evaluación</span><span class="d">Nombre, fecha y horario.</span><svg class="flecha" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M5 8l5 5 5-5"/></svg></summary>
+          <div class="caja-cuerpo">
+            <p>Escribe el nombre tal como quieres que lo vean los ayudantes (por ejemplo, <i>Certamen 2 · MAT022</i>), la fecha y las horas de inicio y término.</p>
+            <p>La hora de término se muestra en la sala con una cuenta regresiva. La fecha y la hora de inicio deciden cuándo se abre el código de los ayudantes.</p>
+            <figure class="foto recorte">
+              <button type="button" data-zoom><img src="img/03-paso1.jpg" alt="Paso I: nombre, fecha, hora de inicio y hora de término" loading="lazy" width="2560" height="1600"></button>
+            </figure>
+          </div>
+        </details>
+
+        <details class="caja">
+          <summary><span class="n">II</span><span class="t">Salas</span><span class="d">Qué salas se usan y qué sillas de cada una.</span><svg class="flecha" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M5 8l5 5 5-5"/></svg></summary>
+          <div class="caja-cuerpo">
+            <ol>
+              <li>Marca una o más salas en la lista de la izquierda. Al lado de cada una aparece su número de sillas.</li>
+              <li>En cada sala elige el <b>patrón de sillas</b> (por ejemplo, una por medio), si se usa <b>fila por medio</b> y qué hacer con las <b>columnas de la pared</b>.</li>
+              <li>Para dejar vacía una silla, una fila o una columna en particular, haz clic sobre ella en el plano.</li>
+              <li><span class="boton">Aplicar estas opciones a todas</span> copia la configuración a las demás salas.</li>
+            </ol>
+            <p>Arriba ves siempre cuántos <b>puestos disponibles</b> quedan entre todas las salas.</p>
+            <figure class="foto">
+              <button type="button" data-zoom><img src="img/04-paso2.jpg" alt="Paso II: lista de salas a la izquierda, plano de la sala A108 con sillas usadas y bloqueadas, y opciones de patrón" loading="lazy" width="2560" height="1600"></button>
+              <figcaption>Las sillas rayadas no se usan. En la A108, con una silla por medio, quedan 36 puestos.</figcaption>
+            </figure>
+          </div>
+        </details>
+
+        <details class="caja">
+          <summary><span class="n">III</span><span class="t">Cursos</span><span class="d">Qué cursos y paralelos rinden en esas salas.</span><svg class="flecha" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M5 8l5 5 5-5"/></svg></summary>
+          <div class="caja-cuerpo">
+            <p>Busca el curso por su sigla y elige <span class="boton">Todo el curso</span> o solo los paralelos que correspondan. Cada botón muestra el paralelo y su número de alumnos. Puedes combinar varios cursos en una misma evaluación.</p>
+            <p>La barra superior compara los alumnos elegidos con los puestos disponibles y avisa si sobran o faltan.</p>
+            <figure class="foto">
+              <button type="button" data-zoom><img src="img/05-paso3.jpg" alt="Paso III: MAT022 elegido completo, con sus paralelos 200 y 201 marcados" loading="lazy" width="2560" height="1600"></button>
+              <figcaption>MAT022 completo: 82 alumnos para 93 puestos.</figcaption>
+            </figure>
+          </div>
+        </details>
+
+        <details class="caja">
+          <summary><span class="n">IV</span><span class="t">Mezcla</span><span class="d">Cómo se reparten los alumnos entre las salas y dentro de cada una.</span><svg class="flecha" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M5 8l5 5 5-5"/></svg></summary>
+          <div class="caja-cuerpo">
+            <ul>
+              <li><b>Entre las salas</b>: todos mezclados, cada paralelo junto o cada curso junto.</li>
+              <li><b>Ocupación de las salas</b>: salas parejas (todas con la misma proporción ocupada) o una sala tras otra.</li>
+              <li><b>Dentro de cada sala</b>: desde adelante (las filas de atrás quedan libres) o repartidos por toda la sala.</li>
+            </ul>
+            <p>Si no sabes qué elegir, deja las opciones como vienen.</p>
+            <figure class="foto recorte">
+              <button type="button" data-zoom><img src="img/06-paso4.jpg" alt="Paso IV: opciones de mezcla en tarjetas" loading="lazy" width="2560" height="1600"></button>
+            </figure>
+          </div>
+        </details>
+
+        <details class="caja">
+          <summary><span class="n">V</span><span class="t">Alumnos</span><span class="d">Quiénes van adelante y quiénes rinden en otro lugar.</span><svg class="flecha" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M5 8l5 5 5-5"/></svg></summary>
+          <div class="caja-cuerpo">
+            <ul>
+              <li><span class="boton">Adelante</span>: el alumno queda en las primeras filas, cerca de la pizarra.</li>
+              <li><span class="boton">Rinde aparte</span>: no recibe puesto en estas salas (por ejemplo, si rinde con apoyo de inclusión).</li>
+            </ul>
+            <p>Busca por nombre o rol y usa los filtros para revisar a quiénes marcaste. Del resto se encarga el sorteo.</p>
+            <div class="nota"><b>Estas marcas son solo tuyas.</b>Los ayudantes no ven quién va adelante ni quién rinde aparte.</div>
+            <figure class="foto recorte">
+              <button type="button" data-zoom><img src="img/07-paso5.jpg" alt="Paso V: lista de alumnos con botones Adelante y Rinde aparte; un alumno marcado adelante" loading="lazy" width="2560" height="1600"></button>
+            </figure>
+          </div>
+        </details>
+
+        <details class="caja">
+          <summary><span class="n">VI</span><span class="t">Resultado</span><span class="d">El plano de cada sala con el sorteo hecho.</span><svg class="flecha" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M5 8l5 5 5-5"/></svg></summary>
+          <div class="caja-cuerpo">
+            <p>Cada sala tiene su pestaña. El color de la franja de cada alumno indica su paralelo. A la derecha está la lista de la sala con la fila de cada uno.</p>
+            <ul>
+              <li><span class="boton">Sortear de nuevo</span> hace otro sorteo con las mismas opciones.</li>
+              <li><span class="boton">Guardar</span> deja la distribución como borrador: los ayudantes todavía no la ven.</li>
+              <li><span class="boton p">Publicar</span> la deja lista para los ayudantes (ver la sección siguiente).</li>
+            </ul>
+            <div class="nota oro"><b>Si no alcanzan los puestos separados</b>El sistema te deja seguir con un aviso: usa sillas extra y esos alumnos quedan lado a lado en las primeras filas, cerca de la pizarra, donde es más fácil vigilarlos.</div>
+            <figure class="foto">
+              <button type="button" data-zoom><img src="img/08-paso6.jpg" alt="Paso VI: plano de la sala A112 con los alumnos sentados y la lista de la sala" loading="lazy" width="2560" height="1600"></button>
+            </figure>
+          </div>
+        </details>
+      </section>
+
+      <!-- IV -->
+      <section class="cap" id="publicar">
+        <div class="cap-cab"><span class="num">IV.</span><h2>Publicar y descargar</h2></div>
+
+        <details class="caja">
+          <summary><span class="n">1</span><span class="t">Publicar y enviar el código</span><span class="d">Un código y un link para los ayudantes.</span><svg class="flecha" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M5 8l5 5 5-5"/></svg></summary>
+          <div class="caja-cuerpo">
+            <ol>
+              <li>En el resultado, pulsa <span class="boton p">Publicar</span>.</li>
+              <li>Aparece el <b>código</b> de la evaluación en letra grande y un <b>link directo</b>.</li>
+              <li>Pulsa <span class="boton p">Copiar mensaje para los ayudantes</span> y pégalo en el correo o chat del curso. El mensaje ya trae el link, el código y la hora a la que se abre.</li>
+            </ol>
+            <figure class="foto">
+              <button type="button" data-zoom><img src="img/09-publicado.jpg" alt="Recuadro de evaluación publicada con el código, el link directo y el botón para copiar el mensaje" loading="lazy" width="2036" height="694"></button>
+            </figure>
+            <div class="nota ok"><b>Puedes cambiarla después de publicar.</b>Si mueves algo, pulsa <span class="boton p">Guardar y actualizar link</span>: el mismo código y el mismo link muestran la versión nueva, sin volver a enviarlos.</div>
+          </div>
+        </details>
+
+        <details class="caja">
+          <summary><span class="n">2</span><span class="t">Lista del curso en PDF y Excel</span><span class="d">Una página por paralelo con la sala de cada alumno.</span><svg class="flecha" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M5 8l5 5 5-5"/></svg></summary>
+          <div class="caja-cuerpo">
+            <p>En el resultado, junto a <i>Lista del curso</i>, están los botones <span class="boton">PDF</span> y <span class="boton">Excel</span>.</p>
+            <div class="pdf-lado">
+              <div class="hoja-pdf" role="img" aria-label="Reproducción de una página del PDF: Paralelo 200, con número, nombre y sala de cada alumno">
+                <div class="h1">Departamento de Matemática · Campus Vitacura</div>
+                <div class="h2">Certamen 1 · MAT021</div>
+                <div class="h3">Paralelo 200</div>
+                <div class="h4">MAT021 · 22-12-2026 · 10:00–12:00 · 46 alumnos</div>
+                <table>
+                  <thead><tr><th>N°</th><th>ALUMNO</th><th>SALA</th></tr></thead>
+                  <tbody>
+                    <tr><td>1</td><td>Araya Soto, Martina</td><td class="s">Sala A112</td></tr>
+                    <tr><td>2</td><td>Bravo Díaz, Tomás</td><td class="s">Sala A108</td></tr>
+                    <tr><td>3</td><td>Campos Rojas, Agustina</td><td class="s">Sala A112</td></tr>
+                    <tr><td>4</td><td>Castro Vega, Benjamín</td><td class="s">Sala A112</td></tr>
+                    <tr><td>5</td><td>Cortés Muñoz, Agustín</td><td class="s">Sala A108</td></tr>
+                    <tr><td>6</td><td>Figueroa Pinto, Nicolás</td><td class="s">Sala A112</td></tr>
+                    <tr><td>7</td><td>Fuentes Lagos, Isidora</td><td>Otro lugar</td></tr>
+                    <tr><td>8</td><td>Gutiérrez Mora, Felipe</td><td class="s">Sala A108</td></tr>
+                    <tr><td>9</td><td>Jara Figueroa, Catalina</td><td class="s">Sala A112</td></tr>
+                    <tr><td>10</td><td>Morales Silva, Camila</td><td class="s">Sala A108</td></tr>
+                    <tr><td colspan="3" style="color:#999">…</td></tr>
+                  </tbody>
+                </table>
+                <div class="pie"><span>Certamen 1 · MAT021</span><span>Página 1 de 7</span></div>
+              </div>
+              <div>
+                <ul>
+                  <li><b>Una página por paralelo</b>, con el título <i>Paralelo 200</i>, <i>Paralelo 201</i>…, para que cada profesor tome la de su paralelo. Si la evaluación junta varios cursos, el título incluye la sigla.</li>
+                  <li>Cada alumno aparece como <i>Apellidos, Nombres</i>, en orden alfabético, con la <b>sala</b> a la que va. Quien rinde aparte figura como <i>Otro lugar</i>.</li>
+                  <li>La última página es un <b>resumen por sala</b>: cuántos alumnos de cada paralelo van a cada una.</li>
+                  <li>El <b>Excel</b> tiene lo mismo: una hoja por paralelo y una hoja de resumen.</li>
+                </ul>
+                <div class="nota"><b>La lista no trae la fila ni la silla.</b>La ubicación exacta se ve en la vista de los ayudantes, el día de la evaluación.</div>
+                <p style="font-size:14px;color:var(--tenue)"><i>A la izquierda, una reproducción de la primera página del PDF, con nombres ficticios.</i></p>
+              </div>
+            </div>
+          </div>
+        </details>
+      </section>
+
+      <!-- V -->
+      <section class="cap" id="ayudantes">
+        <div class="cap-cab"><span class="num">V.</span><h2>Qué ven los ayudantes</h2></div>
+        <p class="intro">Los ayudantes no necesitan cuenta. Con el código entran a una vista pensada para proyectar en la sala: letras grandes, el plano completo y la hora.</p>
+
+        <details class="caja">
+          <summary><span class="n">1</span><span class="t">Cómo entran</span><span class="d">Con el código, o con el link directo.</span><svg class="flecha" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M5 8l5 5 5-5"/></svg></summary>
+          <div class="caja-cuerpo lado">
+            <div>
+              <ol>
+                <li>Entran a <a href="https://salasmat.github.io/ayudantes">salasmat.github.io/ayudantes</a> y escriben el código. También pueden abrir el link directo del mensaje.</li>
+                <li>Si llegan antes de tiempo, ven una cuenta regresiva y la vista se abre sola.</li>
+              </ol>
+              <div class="tiempo" aria-label="Cuándo funciona el código">
+                <div><b>15 min antes</b>del inicio, el código se abre.</div>
+                <div><b>Durante</b>la evaluación, muestra la versión vigente.</div>
+                <div><b>Día siguiente</b>al terminar, el código deja de funcionar.</div>
+              </div>
+            </div>
+            <figure class="foto">
+              <button type="button" data-zoom><img src="img/10-ayudante-codigo.jpg" alt="Entrada de los ayudantes: un campo para escribir el código" loading="lazy" width="2560" height="1600"></button>
+            </figure>
+          </div>
+        </details>
+
+        <details class="caja">
+          <summary><span class="n">2</span><span class="t">La vista de la sala</span><span class="d">Plano, hora, cuenta regresiva y buscador.</span><svg class="flecha" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M5 8l5 5 5-5"/></svg></summary>
+          <div class="caja-cuerpo">
+            <ul>
+              <li>Una pestaña por sala. El plano muestra el nombre, el apellido y el paralelo de cada alumno en su silla.</li>
+              <li>Arriba: la hora actual, la de término y cuántos minutos faltan.</li>
+              <li><span class="boton">Proyectar</span> deja el plano en pantalla completa, lo más grande posible. <span class="boton">Reloj</span> muestra un reloj grande. <span class="boton">Imprimir</span> saca el plano en papel.</li>
+              <li>El buscador encuentra a un alumno por nombre o apellido y dice su sala, fila y silla.</li>
+            </ul>
+            <figure class="foto">
+              <button type="button" data-zoom><img src="img/11b-ayudante-buscar.jpg" alt="Vista del ayudante con el buscador mostrando resultados para el nombre Isidora" loading="lazy" width="2880" height="1800"></button>
+              <figcaption>Buscando a un alumno desde la vista del ayudante.</figcaption>
+            </figure>
+            <div class="dos">
+              <div><h5>Ven</h5><ul><li>Nombre, apellido y paralelo de cada alumno</li><li>Su sala, fila y silla</li><li>El horario de la evaluación</li></ul></div>
+              <div class="no"><h5>No ven</h5><ul><li>El rol ni otros datos del alumno</li><li>Quién va adelante o rinde aparte</li><li>Las demás evaluaciones ni la plataforma</li></ul></div>
+            </div>
+          </div>
+        </details>
+      </section>
+
+      <!-- VI -->
+      <section class="cap" id="semestre">
+        <div class="cap-cab"><span class="num">VI.</span><h2>Durante el semestre</h2></div>
+        <p class="intro">Las listas cambian: retiros en las primeras semanas, botón de pánico, cambios de paralelo. La coordinación actualiza las listas y tus distribuciones te avisan cuando eso las afecta.</p>
+
+        <details class="caja">
+          <summary><span class="n">1</span><span class="t">Cuando la lista del curso cambia</span><span class="d">Un aviso en la distribución y un botón para ponerla al día.</span><svg class="flecha" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M5 8l5 5 5-5"/></svg></summary>
+          <div class="caja-cuerpo">
+            <p>Si la lista cambió después de que hiciste la distribución, al abrirla verás este aviso:</p>
+            <figure class="foto angosta">
+              <button type="button" data-zoom><img src="img/12-aviso-lista.jpg" alt="Aviso: La lista del curso cambió desde que se hizo esta distribución, con el botón Sortear con la lista actual" loading="lazy" width="2012" height="326"></button>
+            </figure>
+            <ul>
+              <li>Quien <b>ya no está</b> en la lista deja su puesto vacío; nadie más se mueve.</li>
+              <li>Quien es <b>nuevo</b> no tiene puesto hasta que vuelvas a sortear.</li>
+              <li><span class="boton">Sortear con la lista actual</span> rehace el sorteo con la lista vigente. Si la evaluación está publicada, el mismo código muestra la versión nueva.</li>
+            </ul>
+            <div class="nota"><b>Nada cambia sin que lo decidas.</b>La distribución no se vuelve a sortear sola: eliges tú si la pones al día o la dejas como está.</div>
+          </div>
+        </details>
+
+        <details class="caja">
+          <summary><span class="n">2</span><span class="t">El certamen siguiente</span><span class="d">Duplicar ahorra tiempo y mantiene las mismas salas.</span><svg class="flecha" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M5 8l5 5 5-5"/></svg></summary>
+          <div class="caja-cuerpo">
+            <p>Usa <span class="boton">Duplicar</span> en la evaluación anterior, cambia el nombre y la fecha, y avanza hasta el resultado. El sorteo nuevo usa la lista actual del curso.</p>
+          </div>
+        </details>
+      </section>
+
+      <!-- VII -->
+      <section class="cap" id="mantencion">
+        <div class="cap-cab"><span class="num">VII.</span><h2>Mantención</h2></div>
+        <p class="intro">Para la coordinación docente. Mantener el sistema al día es cuestión de cargar las listas de curso desde Excel cuando cambian y abrir un semestre nuevo cada periodo.</p>
+
+        <details class="caja">
+          <summary><span class="n">1</span><span class="t">Cargar las listas de curso</span><span class="d">Desde los Excel que entrega la universidad, como vengan.</span><svg class="flecha" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M5 8l5 5 5-5"/></svg></summary>
+          <div class="caja-cuerpo">
+            <p>En la pestaña <i>Listas de curso</i>, elige o arrastra los archivos. Sirven:</p>
+            <ul>
+              <li>un archivo por curso, un libro con una hoja por curso o por paralelo, o una sola hoja con todos los cursos;</li>
+              <li>columnas en cualquier orden, con o sin títulos. Se usan el nombre, el rol, el curso y el paralelo; lo demás se ignora;</li>
+              <li>nombres en mayúsculas, minúsculas o con los apellidos primero: se escriben bien solos.</li>
+            </ul>
+            <p>El curso se reconoce por la sigla en la columna, en el nombre de la hoja o en el nombre del archivo. Antes de guardar, cada lista se muestra para revisarla.</p>
+            <div class="nota"><b>El RUT nunca se guarda.</b>Si el Excel lo trae, se descarta al leerlo.</div>
+            <figure class="foto">
+              <button type="button" data-zoom><img src="img/13-admin-inicio.jpg" alt="Panel de coordinación: carga de listas de curso" loading="lazy" width="2560" height="1600"></button>
+            </figure>
+          </div>
+        </details>
+
+        <details class="caja">
+          <summary><span class="n">2</span><span class="t">Actualizar una lista</span><span class="d">Cargar la nueva encima y revisar quién entra, quién sale y quién cambia.</span><svg class="flecha" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M5 8l5 5 5-5"/></svg></summary>
+          <div class="caja-cuerpo">
+            <p>Para poner al día un curso basta con cargar su lista nueva. Antes de guardar, el sistema la compara con la que había y muestra:</p>
+            <ul>
+              <li><b>nuevos</b>, <b>ya no están</b>, <b>cambian de paralelo</b>, <b>vuelven</b> (estaban retirados) y <b>sin cambios</b>, con los nombres de cada grupo;</li>
+              <li>si el archivo trae solo un paralelo, la opción de actualizar solo ese y dejar los demás como están;</li>
+              <li>una advertencia si de pronto faltan muchos alumnos, por si se cargó el archivo equivocado.</li>
+            </ul>
+            <figure class="foto angosta">
+              <button type="button" data-zoom><img src="img/14-admin-comparacion.jpg" alt="Revisión de una lista actualizada de MAT023: 1 nuevo, 2 ya no están, 1 cambia de paralelo, 70 sin cambios" loading="lazy" width="2412" height="1170"></button>
+              <figcaption>Al cargar una lista nueva de MAT023.</figcaption>
+            </figure>
+            <p>Las listas se pueden actualizar cuantas veces haga falta. Cada alumno conserva su puesto en las distribuciones ya hechas; los profesores ven el aviso descrito en <a href="#semestre">Durante el semestre</a>.</p>
+            <h4>Sin archivo</h4>
+            <p>También se puede <b>pegar la lista</b> copiada desde Excel o desde una página web. Se escribe la sigla del curso (o se deja que la lea de la lista) y se revisa igual que un archivo.</p>
+            <figure class="foto">
+              <button type="button" data-zoom><img src="img/15-admin-pegar.jpg" alt="Recuadro para pegar una lista copiada, con el curso y el texto" loading="lazy" width="2464" height="1233"></button>
+            </figure>
+            <figure class="foto">
+              <button type="button" data-zoom><img src="img/16-admin-cursos.jpg" alt="Tabla de cursos del semestre con alumnos, paralelos y si la lista es original o actualizada" loading="lazy" width="2464" height="1038"></button>
+              <figcaption>Los cursos del semestre, con su número de alumnos y cuándo se actualizó cada lista.</figcaption>
+            </figure>
+          </div>
+        </details>
+
+        <details class="caja">
+          <summary><span class="n">3</span><span class="t">Cuentas de profesores</span><span class="d">Crear, restablecer clave y desactivar.</span><svg class="flecha" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M5 8l5 5 5-5"/></svg></summary>
+          <div class="caja-cuerpo">
+            <p>En la pestaña <i>Profesores</i>, carga un Excel con nombres y apellidos o escribe un profesor por línea. No importa si vienen en mayúsculas, con títulos (Dr., Prof.) o con los apellidos primero: el sistema los escribe bien y propone el usuario.</p>
+            <figure class="foto">
+              <button type="button" data-zoom><img src="img/17-admin-profes.jpg" alt="Agregar profesores: nombres escritos de distintas formas y la revisión con nombre corregido, usuario y clave inicial" loading="lazy" width="2464" height="1246"></button>
+            </figure>
+            <p>En la lista de cuentas, <span class="boton">Restablecer clave</span> devuelve la clave inicial a un profesor que la olvidó; <span class="boton">Desactivar</span> le quita el acceso sin borrar sus evaluaciones.</p>
+            <figure class="foto">
+              <button type="button" data-zoom><img src="img/18-admin-cuentas.jpg" alt="Lista de cuentas con los botones Restablecer clave, Desactivar y Eliminar" loading="lazy" width="2464" height="429"></button>
+            </figure>
+          </div>
+        </details>
+
+        <details class="caja">
+          <summary><span class="n">4</span><span class="t">Semestre nuevo</span><span class="d">Cada periodo empieza limpio y el anterior queda guardado.</span><svg class="flecha" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M5 8l5 5 5-5"/></svg></summary>
+          <div class="caja-cuerpo">
+            <ol>
+              <li>En la pestaña <i>Semestre</i>, escribe el nombre del nuevo (por ejemplo <code>2027-1</code>, o <code>2026-2 PAE</code> para un programa aparte) y pulsa <span class="boton p">Crear y usar</span>.</li>
+              <li>Carga las listas de curso del semestre nuevo.</li>
+              <li>Los profesores trabajan siempre en el semestre actual. Los anteriores quedan guardados y se puede volver a cualquiera.</li>
+            </ol>
+            <figure class="foto">
+              <button type="button" data-zoom><img src="img/19-admin-semestres.jpg" alt="Lista de semestres con el actual marcado y el formulario para crear uno nuevo" loading="lazy" width="2464" height="991"></button>
+            </figure>
+            <div class="nota oro"><b>Para eliminar un semestre</b>hay que escribir su nombre para confirmar: se borran sus listas y evaluaciones, y no se puede deshacer.</div>
+          </div>
+        </details>
+
+        <details class="caja">
+          <summary><span class="n">5</span><span class="t">Buenas prácticas</span><span class="d">Lo mínimo para que todo funcione sin sorpresas.</span><svg class="flecha" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M5 8l5 5 5-5"/></svg></summary>
+          <div class="caja-cuerpo">
+            <ul>
+              <li>Actualiza las listas después de cada periodo de retiros y antes de cada semana de certámenes.</li>
+              <li>Revisa la comparación antes de guardar: si aparecen muchos alumnos que "ya no están", probablemente el archivo es de otro curso o trae un solo paralelo.</li>
+              <li>Las listas descargadas tienen nombres de alumnos: no las dejes guardadas en computadores compartidos.</li>
+              <li>Cada profesor usa su propia cuenta; no compartas la de coordinación.</li>
+            </ul>
+          </div>
+        </details>
+      </section>
+
+      <!-- VIII -->
+      <section class="cap faq" id="preguntas">
+        <div class="cap-cab"><span class="num">VIII.</span><h2>Preguntas frecuentes</h2></div>
+        <details><summary>¿Qué pasa si no caben todos con sillas separadas?</summary><p>El sistema avisa cuántos puestos separados faltan y te deja seguir: usa sillas extra en las primeras filas, donde esos alumnos quedan lado a lado. Si faltan sillas aunque se usen todas, agrega otra sala.</p></details>
+        <details><summary>¿Puedo cambiar la distribución después de publicarla?</summary><p>Sí. Guarda los cambios y el mismo código y link muestran la versión nueva. No hace falta avisar de nuevo a los ayudantes.</p></details>
+        <details><summary>Un alumno no aparece en la lista. ¿Qué hago?</summary><p>Pídele a la coordinación que actualice la lista del curso. Luego abre tu distribución y usa <i>Sortear con la lista actual</i>.</p></details>
+        <details><summary>¿Puedo juntar varios cursos en la misma evaluación?</summary><p>Sí. En el paso <i>Cursos</i> elige todos los cursos y paralelos que rinden juntos. La lista en PDF y Excel separa cada curso y paralelo en su propia página.</p></details>
+        <details><summary>¿Qué hago con un alumno que rinde con apoyo de inclusión?</summary><p>Márcalo como <i>Rinde aparte</i> en el paso <i>Alumnos</i>. No recibe puesto en las salas y en la lista aparece como <i>Otro lugar</i>.</p></details>
+        <details><summary>¿Los ayudantes pueden ver la distribución antes de la evaluación?</summary><p>No. El código se abre 15 minutos antes del inicio. Antes de eso solo ven una cuenta regresiva.</p></details>
+        <details><summary>¿Funciona en el celular?</summary><p>Sí, tanto la plataforma como la vista de los ayudantes. Para proyectar en la sala conviene un computador conectado al proyector.</p></details>
+      </section>
+
+    </div>
+  </div>
+</main>
+
+<footer class="firma">Diseñado y desarrollado por <span>Nicolás Soto Gómez</span></footer>
+
+<dialog class="zoom" id="zoom" aria-label="Pantallazo ampliado">
+  <form method="dialog"><button type="submit" style="all:unset;cursor:zoom-out;display:block" aria-label="Cerrar"><img alt=""><p></p></button></form>
+</dialog>
+
+<script>
+  // Ampliar pantallazos
+  const zoom = document.getElementById('zoom');
+  document.addEventListener('click', e => {
+    const b = e.target.closest('[data-zoom]'); if (!b) return;
+    const img = b.querySelector('img');
+    zoom.querySelector('img').src = img.src;
+    zoom.querySelector('img').alt = img.alt;
+    const cap = b.closest('figure').querySelector('figcaption');
+    zoom.querySelector('p').textContent = cap ? cap.textContent : img.alt;
+    zoom.showModal();
+  });
+  zoom.addEventListener('click', e => { if (e.target === zoom) zoom.close(); });
+
+  // Abrir / cerrar todo
+  const cajas = () => document.querySelectorAll('details.caja, .faq details');
+  document.getElementById('abrirTodo').onclick = () => cajas().forEach(d => d.open = true);
+  document.getElementById('cerrarTodo').onclick = () => cajas().forEach(d => d.open = false);
+
+  // Al imprimir, todo abierto
+  let abiertas = [];
+  addEventListener('beforeprint', () => { abiertas = [...cajas()].map(d => d.open); cajas().forEach(d => d.open = true); });
+  addEventListener('afterprint', () => cajas().forEach((d, i) => d.open = abiertas[i]));
+
+  // Un enlace del índice abre la primera caja de su capítulo
+  document.querySelectorAll('.indice a').forEach(a => a.addEventListener('click', () => {
+    const c = document.querySelector(a.getAttribute('href') + ' details');
+    if (c) c.open = true;
+  }));
+
+  // Capítulo actual en el índice
+  const links = new Map([...document.querySelectorAll('.indice a')].map(a => [a.getAttribute('href').slice(1), a]));
+  const obs = new IntersectionObserver(ents => {
+    ents.forEach(en => { if (en.isIntersecting) { links.forEach(l => l.classList.remove('activo')); links.get(en.target.id)?.classList.add('activo'); } });
+  }, { rootMargin: '-20% 0px -70% 0px' });
+  document.querySelectorAll('section.cap').forEach(s => obs.observe(s));
+</script>
+</body>
+</html>
