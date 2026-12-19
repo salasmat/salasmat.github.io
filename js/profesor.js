@@ -1,7 +1,9 @@
 /* =====================================================================
    Asistente del profesor (fase 2b, con datos de prueba).
    Inicio: lista de evaluaciones. Asistente en seis pasos:
-   Evaluación · Salas · Cursos · Mezcla · Alumnos · Resultado.
+   Evaluación · Cursos · Salas · Mezcla · Alumnos · Resultado.
+   Primero los cursos: así, al elegir las salas, el sistema ya sabe cuántos
+   alumnos hay y configura solo la separación de cada sala.
    ===================================================================== */
 (function () {
   'use strict';
@@ -9,12 +11,12 @@
   const D = S.Datos;
   const $ = s => document.querySelector(s);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-  const PASOS = ['Evaluación', 'Salas', 'Cursos', 'Mezcla', 'Alumnos', 'Resultado'];
+  const PASOS = ['Evaluación', 'Cursos', 'Salas', 'Mezcla', 'Alumnos', 'Resultado'];
   const PALETA = S.PALETA;
 
   let EV = null, OPC = new Map(), CURSOS = [], ALUMNOS = [], POR_ID = {}, HIST = [];
   let PASO = 0, SALA_VER = null, RES_SALA = null, SEL = null;
-  let FIL = { q: '', tipo: 'todos' }, BUSCA_CURSO = '', ASIS_EV = null;
+  let FIL = { q: '', tipo: 'todos' }, BUSCA_CURSO = '', ASIS_EV = null, AVANZADO = false, ULT_AVISO = '';
 
   // ---------- utilidades ----------
   function toast(msg) {
@@ -31,10 +33,14 @@
       id: null, nombre: '', fecha: hoy(), horaInicio: '10:00', horaTermino: '11:30',
       salas: [], cursos: {},
       mezcla: { reparto: 'mezclado', llenarSalas: 'parejo', llenado: 'adelante', reglas: { paralelo: true, curso: true, apellido: true, historial: true, adelante: true } },
-      adelante: [], excluidos: [], movilidad: [], semilla: null, resultado: null, firma: null, estado: 'borrador'
+      problematicos: [], excluidos: [], movilidad: [], semilla: null, resultado: null, firma: null, estado: 'borrador'
     };
   }
-  function opcNueva() { const op = S.opcionesBase(); op.patron = 'alternado'; return op; }
+  // Las salas nuevas quedan en modo automático: el sistema elige su separación.
+  const opcNueva = () => S.opcionesAuto();
+  function autoAjustar() {
+    if (EV && EV.salas.length) S.autoConfigurar(EV.salas.map(s => ({ codigo: s.codigo, op: OPC.get(s.codigo) })), nARendir());
+  }
   function cargarOpc() { OPC = new Map(EV.salas.map(s => [s.codigo, s.opciones ? S.opcionesDesdeJson(s.opciones) : opcNueva()])); }
   function volcarOpc() { EV.salas = EV.salas.map(s => ({ codigo: s.codigo, opciones: S.opcionesAJson(OPC.get(s.codigo)) })); }
 
@@ -55,25 +61,31 @@
     if (k !== 2 && k !== 4) return '';
     const f = nARendir() - capTotal();
     if (f <= 0) return '';
-    return `Con estas opciones faltan ${f} puestos separados. Puedes seguir: se usarán ${f} sillas extra en las primeras filas y esos alumnos quedarán lado a lado, cerca de la pizarra.`;
+    return `Faltan ${f} puestos separados: ${f} alumnos quedarán lado a lado en las primeras filas.`;
   }
   const nARendir = () => ALUMNOS.filter(a => !EV.excluidos.includes(a.id)).length;
   const nCursos = () => Object.values(EV.cursos).filter(l => l.length).length;
 
+  // Si se eligen varios cursos seguidos, solo cuenta la última carga (las anteriores llegan tarde y ya no sirven).
+  let CARGA = 0;
   async function recargarAlumnos() {
-    ALUMNOS = await D.alumnos(EV.cursos);
+    const turno = ++CARGA;
+    const lista = await D.alumnos(EV.cursos);
+    if (turno !== CARGA) return;
+    ALUMNOS = lista;
     ALUMNOS.sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
     POR_ID = Object.fromEntries(ALUMNOS.map(a => [a.id, a]));
     const ids = new Set(ALUMNOS.map(a => a.id));
     if (!EV.movilidad) EV.movilidad = [];
-    const antes = EV.adelante.length + EV.excluidos.length + EV.movilidad.length;
-    EV.adelante = EV.adelante.filter(i => ids.has(i));
+    if (!EV.problematicos) EV.problematicos = (EV.adelante || []).slice();
+    const antes = EV.problematicos.length + EV.excluidos.length + EV.movilidad.length;
+    EV.problematicos = EV.problematicos.filter(i => ids.has(i));
     EV.excluidos = EV.excluidos.filter(i => ids.has(i));
     EV.movilidad = EV.movilidad.filter(i => ids.has(i));
-    // Si se fue de la lista un alumno marcado (adelante o aparte), no es un cambio del profesor:
+    // Si se fue de la lista un alumno marcado (problemático o aparte), no es un cambio del profesor:
     // la distribución no se vuelve a sortear sola; se muestra el aviso de lista cambiada.
-    if (EV.firma && EV.adelante.length + EV.excluidos.length + EV.movilidad.length !== antes) {
-      try { const f = JSON.parse(EV.firma); f.a = EV.adelante.slice().sort(); f.x = EV.excluidos.slice().sort(); if (f.r || EV.movilidad.length) f.r = EV.movilidad.slice().sort(); if (f.r && !f.r.length) delete f.r; EV.firma = JSON.stringify(f); } catch (e) {}
+    if (EV.firma && EV.problematicos.length + EV.excluidos.length + EV.movilidad.length !== antes) {
+      try { const f = JSON.parse(EV.firma); f.a = EV.problematicos.slice().sort(); f.x = EV.excluidos.slice().sort(); if (f.r || EV.movilidad.length) f.r = EV.movilidad.slice().sort(); if (f.r && !f.r.length) delete f.r; EV.firma = JSON.stringify(f); } catch (e) {}
     }
   }
 
@@ -84,6 +96,13 @@
       Object.assign(EV, await D.guardar(EV));
       if (!silencioso) toast(EV.estado === 'publicada' ? 'Cambios guardados: el link de los ayudantes ya muestra esta versión.' : 'Guardado.');
     } catch (e) { toast(e.message); }
+  }
+
+  // Ventana de aviso que hay que cerrar con «Entendido».
+  function avisar(titulo, html) {
+    const d = $('#dlgAviso');
+    $('#dlgTit').textContent = titulo; $('#dlgTxt').innerHTML = html;
+    return new Promise(res => { d.onclose = () => res(); if (!d.open) d.showModal(); $('#dlgOk').focus(); });
   }
 
   // ---------- inicio ----------
@@ -119,7 +138,7 @@
   }
 
   async function abrir(e) {
-    EV = e; if (!EV.movilidad) EV.movilidad = []; SEL = null; ASIS_EV = null; FIL = { q: '', tipo: 'todos' }; BUSCA_CURSO = '';
+    EV = e; if (!EV.movilidad) EV.movilidad = []; if (!EV.problematicos) EV.problematicos = (EV.adelante || []).slice(); delete EV.adelante; SEL = null; ASIS_EV = null; FIL = { q: '', tipo: 'todos' }; BUSCA_CURSO = '';
     cargarOpc();
     CURSOS = await D.cursos();
     await recargarAlumnos();
@@ -133,7 +152,8 @@
   // ---------- pasos ----------
   function validar(k) {
     if (k === 0) { if (!EV.nombre.trim()) return 'Escribe el nombre de la evaluación.'; if (!EV.fecha) return 'Elige la fecha.'; }
-    if (k === 1 && !EV.salas.length) return 'Elige al menos una sala.';
+    if (k === 1 && !ALUMNOS.length) return 'Elige al menos un curso o paralelo.';
+    if (k === 2 && !EV.salas.length) return 'Elige al menos una sala.';
     if (k === 2 || k === 4) {
       if (!ALUMNOS.length) return 'Elige al menos un curso o paralelo.';
       if (!nARendir()) return 'No queda nadie para sentar.';
@@ -152,7 +172,7 @@
     $('#paso').style.setProperty('--n', '"' + ROM[PASO] + '."');
   }
 
-  const SIG = ['Siguiente: salas', 'Siguiente: cursos', 'Siguiente: mezcla', 'Siguiente: alumnos', 'Sortear'];
+  const SIG = ['Siguiente: cursos', 'Siguiente: salas', 'Siguiente: mezcla', 'Siguiente: alumnos', 'Sortear'];
   function pie() {
     if (PASO === 5) return '';
     const m = validar(PASO), av = m ? '' : advertencia(PASO);
@@ -166,6 +186,12 @@
     let i = dest === '+1' ? PASO + 1 : dest === '-1' ? PASO - 1 : +dest;
     if (i < 0 || i > 5 || (i > PASO && !puedeIr(i))) return;
     SEL = null;
+    if (i > PASO && PASO === 2) {
+      const f = nARendir() - capTotal();
+      if (f > 0) await avisar('No todos los alumnos quedan separados', `<p>Con las salas elegidas hay <b>${capTotal()} puestos separados</b> para <b>${nARendir()} alumnos</b>.</p>
+        <p>Faltan ${f}: ${f === 1 ? 'ese alumno se sentará' : 'esos alumnos se sentarán'} en sillas extra de las primeras filas, <b>al lado de otro compañero</b>.</p>
+        <p>Para que todos queden separados, agrega otra sala.</p>`);
+    }
     await guardar(true);
     PASO = i;
     pintar();
@@ -174,7 +200,7 @@
 
   function pintar() {
     pintarPasos();
-    [pasoEvaluacion, pasoSalas, pasoCursos, pasoMezcla, pasoAlumnos, pasoResultado][PASO]();
+    [pasoEvaluacion, pasoCursos, pasoSalas, pasoMezcla, pasoAlumnos, pasoResultado][PASO]();
   }
 
   // ---------- 1. evaluación ----------
@@ -193,18 +219,34 @@
     if (!EV.nombre) $('#fNombre').focus();
   }
 
-  // ---------- 2. salas ----------
+  // ---------- 3. salas ----------
+  // Separación elegida en el selector: 'auto' o la de la sala (también para las opciones antiguas).
+  function sepActual(op) {
+    if (op.v === 2) return op.auto ? 'auto' : op.separacion;
+    return op.patron === 'todas' ? 'todas' : op.patron === 'sugerido' ? 'sugerido' : op.filaPorMedio ? 'max' : 'zigzag';
+  }
+  // Las opciones guardadas con la versión anterior pasan a la nueva cuando se cambia algo.
+  function opEditable(c) {
+    let op = OPC.get(c);
+    if (op.v !== 2) {
+      const n = S.opcionesAuto();
+      Object.assign(n, { auto: false, separacion: sepActual(op), pared: op.pared, filas: op.filas, columnas: op.columnas, asientos: op.asientos, puerta: op.puerta || '' });
+      OPC.set(c, n); op = n;
+    }
+    return op;
+  }
+
   function pasoSalas() {
     const elegidas = new Set(EV.salas.map(s => s.codigo));
     $('#paso').innerHTML = `<div class="tarjeta">
       <h2>Salas</h2>
-      <p class="intro">Elige una o más salas. En cada una decides qué sillas se usan: el patrón, fila por medio, las columnas de la pared, o un clic sobre una silla, una fila o una columna para bloquearla.</p>
+      <p class="intro">Elige una o más salas. El sistema decide solo cómo usar cada una: busca la forma más separada en que caben todos los alumnos (fila por medio, silla por medio, sin las columnas de la pared; si una fila lo permite, corrida respecto de la de adelante para que nadie quede justo detrás de otro) y la vuelve a calcular cada vez que cambias las salas o los cursos.</p>
       <div class="barra" id="barraCap"></div>
       <div class="salas-grid">
         <div class="elegir-salas">${S.GRUPOS.map(g => `<h3>${g.nombre}</h3>` + S.LISTA.filter(s => s.grupo === g.id).map(s =>
           `<label><input type="checkbox" value="${s.codigo}"${elegidas.has(s.codigo) ? ' checked' : ''}><span>${s.nombre}</span><span>${s.capacidad}</span></label>`).join('')).join('')}</div>
         <div><div class="pestanas" id="pestSalas"></div><div class="lienzo" id="lienzo"></div>
-          <div class="leyenda" id="leyenda"><span><i></i>Se usa</span><span><i class="pt"></i>Fuera del patrón o fila por medio</span><span><i class="es"></i>Columna de la pared</span><span><i class="ma"></i>Bloqueada a mano</span><span><i class="fz"></i>Habilitada a mano</span></div></div>
+          <div class="leyenda" id="leyenda"><span><i></i>Se usa</span><span><i class="pt"></i>Libre, para separar</span><span><i class="es"></i>Columna de la pared</span><span><i class="ma"></i>Bloqueada a mano</span><span><i class="fz"></i>Habilitada a mano</span></div></div>
         <div class="op-sala tarjeta" id="opSala"></div>
       </div>${pie()}</div>`;
     $('#paso .elegir-salas').addEventListener('change', e => {
@@ -216,12 +258,12 @@
     $('#pestSalas').addEventListener('click', e => { const b = e.target.closest('[data-sala]'); if (b) { SALA_VER = b.dataset.sala; refrescarSalas(); } });
     $('#lienzo').addEventListener('click', e => {
       if (!SALA_VER) return;
-      const op = OPC.get(SALA_VER), m = S.modelo(SALA_VER);
       const p = e.target.closest('.puesto'), f = e.target.closest('.nfila'), c = e.target.closest('.cab');
+      if (!p && !f && !c) return;
+      const op = opEditable(SALA_VER), m = S.modelo(SALA_VER);
       if (p) { const id = p.dataset.id; if (op.asientos.has(id)) op.asientos.delete(id); else op.asientos.set(id, S.evaluar(m, op).porId[id].disponible ? 'bloq' : 'hab'); }
       else if (f) { const n = +f.dataset.fila; op.filas.has(n) ? op.filas.delete(n) : op.filas.add(n); }
-      else if (c) { const k = c.dataset.col; op.columnas.has(k) ? op.columnas.delete(k) : op.columnas.add(k); }
-      else return;
+      else { const k = c.dataset.col; op.columnas.has(k) ? op.columnas.delete(k) : op.columnas.add(k); }
       refrescarSalas();
     });
     refrescarSalas();
@@ -229,52 +271,62 @@
 
   function refrescarSalas() {
     if (SALA_VER && !OPC.has(SALA_VER)) SALA_VER = EV.salas[0] ? EV.salas[0].codigo : null;
+    autoAjustar();
     const cap = capTotal(), n = nARendir();
     $('#barraCap').innerHTML = EV.salas.length
-      ? `Puestos disponibles: <b>${cap}</b> en ${EV.salas.length} sala${EV.salas.length > 1 ? 's' : ''}` +
-        (ALUMNOS.length ? ` · Alumnos de los cursos elegidos: <b>${n}</b> · ${estadoCap(n, () => 'caben todos')}` : '')
-      : 'Todavía no eliges salas.';
+      ? `Alumnos: <b>${n}</b> · Puestos separados: <b>${cap}</b> en ${EV.salas.length} sala${EV.salas.length > 1 ? 's' : ''} · ${estadoCap(n, l => (l ? 'caben todos y sobran ' + l : 'caben todos'))}`
+      : `Alumnos: <b>${n}</b> · Todavía no eliges salas.`;
     $('#pestSalas').innerHTML = EV.salas.map(s => `<button type="button" data-sala="${s.codigo}" aria-selected="${s.codigo === SALA_VER}">${nombreSala(s.codigo)} · ${capSala(s.codigo)}</button>`).join('');
     const op = SALA_VER && OPC.get(SALA_VER);
     $('#leyenda').hidden = !op;
     if (!op) {
       $('#lienzo').innerHTML = '<div class="vacio"><p>Elige una sala en la lista para verla aquí.</p></div>';
-      $('#opSala').innerHTML = '<p class="usuario">Las opciones de uso aparecen al elegir una sala.</p>';
+      $('#opSala').innerHTML = '<p class="usuario">La separación de cada sala aparece al elegirla.</p>';
     } else {
-      const m = S.modelo(SALA_VER), ev = S.evaluar(m, op);
+      const m = S.modelo(SALA_VER), ev = S.evaluar(m, op), sep = sepActual(op), auto = sep === 'auto';
+      const manos = op.filas.size + op.columnas.size + op.asientos.size;
       S.dibujar($('#lienzo'), m, ev, { opciones: op, puerta: op.puerta });
+      const sel = (id, lista, val, dis) => `<select id="${id}"${dis ? ' disabled' : ''}>${lista.map(([v, t]) => `<option value="${v}"${v === val ? ' selected' : ''}>${t}</option>`).join('')}</select>`;
+      const seps = [['auto', 'Automática (recomendada)'], ['max', S.SEPARACIONES.max], ['zigzag', S.SEPARACIONES.zigzag]]
+        .concat(m.sala.patronSugerido ? [['sugerido', m.sala.patronSugerido.nombre]] : []).concat([['todas', S.SEPARACIONES.todas]]);
       $('#opSala').innerHTML = `
         <div><h3>${nombreSala(SALA_VER)}</h3><p class="usuario">${esc(m.sala.descripcion)}</p></div>
-        <div><h3>Patrón de sillas</h3><select id="oPatron">${S.patrones(m.sala).map(p => `<option value="${p.id}"${p.id === op.patron ? ' selected' : ''}>${p.nombre}</option>`).join('')}</select></div>
-        <label class="check"><input type="checkbox" id="oFila"${op.filaPorMedio ? ' checked' : ''}> Usar fila por medio</label>
-        <div><h3>Columnas de la pared</h3><select id="oPared">
-          ${[['ninguna', 'Usar las columnas de la pared'], ['ambas', 'No usar ninguna de las dos'], ['izq', 'No usar la de la izquierda'], ['der', 'No usar la de la derecha']].map(([v, t]) => `<option value="${v}"${v === op.pared ? ' selected' : ''}>${t}</option>`).join('')}
-        </select></div>
-        <div><h3>Puerta de la sala</h3><select id="oPuerta">${[['', 'No indicada'], ['ad-izq', 'Adelante, a la izquierda'], ['ad-der', 'Adelante, a la derecha'], ['at-izq', 'Atrás, a la izquierda'], ['at-der', 'Atrás, a la derecha']].map(([v, t]) => `<option value="${v}"${v === (op.puerta || '') ? ' selected' : ''}>${t}</option>`).join('')}</select>
-          <p class="usuario">Mirando hacia la pizarra. Sirve para sentar junto a ella a quienes tienen movilidad reducida.</p></div>
+        <div class="sep-actual"><span class="rotulo">Separación</span><b>${esc(S.textoSeparacion(op))}</b>
+          <span class="sep-modo${auto ? ' auto' : ''}">${auto ? 'Elegida por el sistema' : 'Elegida a mano'}</span></div>
         <div class="numeros"><span>Sillas de la sala</span><b>${m.capacidad}</b><span>Se usan</span><b>${ev.disponibles}</b></div>
-        ${EV.salas.length > 1 ? '<button type="button" class="btn" id="oTodas">Aplicar estas opciones a todas las salas</button>' : ''}
-        <button type="button" class="btn" id="oLimpiar">Quitar los bloqueos hechos a mano</button>`;
-      $('#oPatron').onchange = e => { op.patron = e.target.value; refrescarSalas(); };
-      $('#oFila').onchange = e => { op.filaPorMedio = e.target.checked; refrescarSalas(); };
-      $('#oPared').onchange = e => { op.pared = e.target.value; refrescarSalas(); };
-      $('#oPuerta').onchange = e => { op.puerta = e.target.value; refrescarSalas(); };
-      $('#oLimpiar').onclick = () => { op.filas.clear(); op.columnas.clear(); op.asientos.clear(); refrescarSalas(); };
+        <div><h3>Puerta de la sala</h3>${sel('oPuerta', [['', 'No indicada'], ['ad-izq', 'Adelante, a la izquierda'], ['ad-der', 'Adelante, a la derecha'], ['at-izq', 'Atrás, a la izquierda'], ['at-der', 'Atrás, a la derecha']], op.puerta || '')}
+          <p class="usuario">Mirando hacia la pizarra. Sirve para sentar junto a ella a quienes tienen movilidad reducida.</p></div>
+        <details class="avanzado" id="avanzado"${AVANZADO ? ' open' : ''}><summary>Ajustes avanzados</summary>
+          <div class="av-cuerpo">
+            <div><h3>Separación</h3>${sel('oSep', seps, sep)}</div>
+            <div><h3>Columnas de la pared</h3>${sel('oPared', [['ninguna', 'Usar las columnas de la pared'], ['ambas', 'No usar ninguna de las dos'], ['izq', 'No usar la de la izquierda'], ['der', 'No usar la de la derecha']], op.pared, auto)}
+              ${auto ? '<p class="usuario">En modo automático la decide el sistema.</p>' : ''}</div>
+            <p class="usuario">Haz clic en una silla, en el número de una fila o en el de una columna para bloquearla o habilitarla. La separación se calcula de nuevo con las sillas que quedan.</p>
+            ${EV.salas.length > 1 ? '<button type="button" class="btn" id="oTodas">Usar esta separación en todas las salas</button>' : ''}
+            ${!auto ? '<button type="button" class="btn" id="oAuto">Volver a la separación automática</button>' : ''}
+            ${manos ? '<button type="button" class="btn" id="oLimpiar">Quitar los bloqueos hechos a mano</button>' : ''}
+          </div></details>`;
+      $('#avanzado').ontoggle = e => { AVANZADO = e.target.open; };
+      $('#oPuerta').onchange = e => { opEditable(SALA_VER).puerta = e.target.value; refrescarSalas(); };
+      $('#oSep').onchange = e => { const o = opEditable(SALA_VER); if (e.target.value === 'auto') o.auto = true; else { o.auto = false; o.separacion = e.target.value; } refrescarSalas(); };
+      $('#oPared').onchange = e => { const o = opEditable(SALA_VER); o.auto = false; o.pared = e.target.value; refrescarSalas(); };
+      if ($('#oAuto')) $('#oAuto').onclick = () => { opEditable(SALA_VER).auto = true; refrescarSalas(); };
+      if ($('#oLimpiar')) $('#oLimpiar').onclick = () => { const o = opEditable(SALA_VER); o.filas.clear(); o.columnas.clear(); o.asientos.clear(); refrescarSalas(); };
       if ($('#oTodas')) $('#oTodas').onclick = () => {
-        EV.salas.forEach(s => { if (s.codigo === SALA_VER) return; const o = OPC.get(s.codigo);
-          o.patron = op.patron === 'sugerido' && !S.porCodigo[s.codigo].patronSugerido ? 'alternado' : op.patron;
-          o.filaPorMedio = op.filaPorMedio; o.pared = op.pared; });
-        toast('Patrón, fila por medio y pared aplicados a todas las salas.'); refrescarSalas();
+        const o = opEditable(SALA_VER);
+        EV.salas.forEach(s => { if (s.codigo === SALA_VER) return; const d = opEditable(s.codigo);
+          d.auto = o.auto; d.separacion = o.separacion === 'sugerido' && !S.porCodigo[s.codigo].patronSugerido ? 'zigzag' : o.separacion; d.pared = o.pared; });
+        toast(o.auto ? 'Todas las salas quedaron con la separación automática.' : 'La misma separación quedó en todas las salas.'); refrescarSalas();
       };
     }
     actualizarPie();
   }
 
-  // ---------- 3. cursos ----------
+  // ---------- 2. cursos ----------
   function pasoCursos() {
     $('#paso').innerHTML = `<div class="tarjeta">
       <h2>Cursos</h2>
-      <p class="intro">Elige los cursos y paralelos que rinden en estas salas. Puedes elegir cualquier curso del departamento, también varios a la vez.</p>
+      <p class="intro">Elige los cursos y paralelos que rinden esta evaluación. Puedes elegir cualquier curso del departamento, también varios a la vez. En el paso siguiente eliges las salas y el sistema las ordena para que quepan todos.</p>
       <div class="barra" id="barraCur"></div>
       <input class="buscar" id="buscarCurso" type="search" placeholder="Buscar curso, por ejemplo MAT021" value="${esc(BUSCA_CURSO)}">
       <div class="cursos" id="cursos"></div>${pie()}</div>`;
@@ -287,6 +339,7 @@
       else sel.has(b.dataset.par) ? sel.delete(b.dataset.par) : sel.add(b.dataset.par);
       if (sel.size) EV.cursos[c] = todos.filter(p => sel.has(p)); else delete EV.cursos[c];
       await recargarAlumnos();
+      autoAjustar();
       pintarCursos();
     });
     pintarCursos();
@@ -301,8 +354,8 @@
         ${c.paralelos.map(p => `<button type="button" data-curso="${c.codigo}" data-par="${p.paralelo}" aria-pressed="${sel.includes(p.paralelo)}">${p.paralelo} · ${p.n}</button>`).join('')}</div></div>`;
     }).join('') || '<p class="usuario">Ningún curso coincide con la búsqueda.</p>';
     const cap = capTotal(), n = nARendir();
-    $('#barraCur').innerHTML = `Alumnos elegidos: <b>${n}</b>${nCursos() ? ` de ${nCursos()} curso${nCursos() > 1 ? 's' : ''}` : ''} · Puestos disponibles: <b>${cap}</b>` +
-      (n ? ` · ${estadoCap(n, l => 'quedan ' + l + ' puestos libres')}` : '');
+    $('#barraCur').innerHTML = `Alumnos elegidos: <b>${n}</b>${nCursos() ? ` de ${nCursos()} curso${nCursos() > 1 ? 's' : ''}` : ''}` +
+      (EV.salas.length && n ? ` · Puestos separados en las salas ya elegidas: <b>${cap}</b> · ${estadoCap(n, l => 'quedan ' + l + ' libres')}` : (n ? ' · En el paso siguiente eliges las salas.' : ''));
     actualizarPie();
   }
 
@@ -335,22 +388,35 @@
   function pasoAlumnos() {
     $('#paso').innerHTML = `<div class="tarjeta">
       <h2>Alumnos</h2>
-      <p class="intro">Marca a quienes deben sentarse adelante, a quienes tienen movilidad reducida (se sientan junto a la puerta) y a quienes rinden en otro lugar (por ejemplo, con apoyo de inclusión). Del resto se encarga el sorteo.</p>
+      <p class="intro">Marca a los alumnos <b>problemáticos</b> (se sientan adelante, lo más lejos posible entre sí y repartidos entre las salas), a quienes tienen <b>movilidad reducida</b> (se sientan junto a la puerta) y a quienes <b>rinden aparte</b> (por ejemplo, con apoyo de inclusión). Del resto se encarga el sorteo.</p>
+      <p class="nota-prob">La marca de problemático la ven solo los profesores, nunca los ayudantes. Se recuerda por el rol del alumno: aparece en todos sus cursos de matemáticas y en los semestres siguientes, hasta que un profesor la quite.</p>
       <div id="notaPuerta"></div>
       <div class="barra" id="barraAl"></div>
       <div class="filtros"><input class="buscar" id="buscarAl" type="search" placeholder="Buscar por nombre o rol" value="${esc(FIL.q)}">
-        ${[['todos', 'Todos'], ['adelante', 'Adelante'], ['movilidad', 'Movilidad reducida'], ['excluidos', 'Rinden aparte']].map(([v, t]) => `<button type="button" data-fil="${v}" aria-pressed="${FIL.tipo === v}">${t}</button>`).join('')}</div>
+        ${[['todos', 'Todos'], ['problematicos', 'Problemáticos'], ['movilidad', 'Movilidad reducida'], ['excluidos', 'Rinden aparte']].map(([v, t]) => `<button type="button" data-fil="${v}" aria-pressed="${FIL.tipo === v}">${t}</button>`).join('')}</div>
       <div class="tabla-alumnos"><table><thead><tr><th>Nombre</th><th>Rol</th><th>Curso</th><th>Paralelo</th><th></th></tr></thead><tbody id="tAl"></tbody></table></div>
       ${pie()}</div>`;
     $('#buscarAl').addEventListener('input', e => { FIL.q = e.target.value; pintarAlumnos(); });
     $('#paso .filtros').addEventListener('click', e => { const b = e.target.closest('[data-fil]'); if (b) { FIL.tipo = b.dataset.fil; $('#paso .filtros').querySelectorAll('[data-fil]').forEach(x => x.setAttribute('aria-pressed', x === b)); pintarAlumnos(); } });
-    $('#tAl').addEventListener('click', e => {
-      const b = e.target.closest('[data-tog]'); if (!b) return;
-      const id = b.closest('tr').dataset.id, t = b.dataset.tog;
-      const listas = { ad: 'adelante', mv: 'movilidad', ex: 'excluidos' };
+    $('#tAl').addEventListener('click', async e => {
+      const b = e.target.closest('[data-tog]'); if (!b || b.disabled) return;
+      const id = b.closest('tr').dataset.id, t = b.dataset.tog, a = POR_ID[id];
+      if (t === 'pr') {
+        const marcar = !a.problematico;
+        b.disabled = true;
+        try {
+          const r = await D.marcarProblematico(a, marcar);
+          // El mismo alumno puede estar dos veces (dos cursos): se marca en todos.
+          const k = S.claveAlumno(a);
+          ALUMNOS.forEach(x => { if (S.claveAlumno(x) === k) { x.problematico = marcar; x.marcaProb = r; } });
+          toast(marcar ? `${a.nombre} quedó marcado como problemático, también para sus otros cursos y los semestres siguientes.` : `Se quitó la marca de problemático a ${a.nombre}.`);
+        } catch (err) { toast(err.message); }
+        pintarAlumnos(); return;
+      }
+      const listas = { mv: 'movilidad', ex: 'excluidos' };
       const lista = EV[listas[t]], i = lista.indexOf(id);
       if (i >= 0) lista.splice(i, 1);
-      else {   // las tres marcas se excluyen entre sí
+      else {   // movilidad reducida y rinde aparte se excluyen entre sí
         lista.push(id);
         Object.keys(listas).forEach(k => { if (k !== t) EV[listas[k]] = EV[listas[k]].filter(x => x !== id); });
       }
@@ -359,18 +425,21 @@
     pintarAlumnos();
   }
   function pintarAlumnos() {
+    EV.problematicos = ALUMNOS.filter(a => a.problematico).map(a => a.id);
+    autoAjustar();
     const q = S.normalizar(FIL.q);
     const lista = ALUMNOS.filter(a => (!q || S.normalizar(a.nombre).includes(q) || a.rol.includes(q)) &&
-      (FIL.tipo === 'todos' || EV[FIL.tipo].includes(a.id)));
+      (FIL.tipo === 'todos' || (FIL.tipo === 'problematicos' ? a.problematico : EV[FIL.tipo].includes(a.id))));
+    const quien = a => a.marcaProb ? ` title="Marcado por ${esc(a.marcaProb.por || 'un profesor')}${a.marcaProb.fecha ? ' el ' + fechaTxt(String(a.marcaProb.fecha).slice(0, 10)) : ''}"` : '';
     $('#tAl').innerHTML = lista.map(a => {
-      const ad = EV.adelante.includes(a.id), ex = EV.excluidos.includes(a.id), mv = EV.movilidad.includes(a.id);
-      return `<tr data-id="${a.id}" class="${ex ? 'excluido' : ''}"><td>${esc(a.nombre)}</td><td>${esc(a.rol)}</td><td>${a.curso}</td><td>${a.paralelo}</td>
-        <td><div class="acc"><button type="button" class="tog ad" data-tog="ad" aria-pressed="${ad}">Adelante</button><button type="button" class="tog mv" data-tog="mv" aria-pressed="${mv}">Movilidad reducida</button><button type="button" class="tog ex" data-tog="ex" aria-pressed="${ex}">Rinde aparte</button></div></td></tr>`;
+      const pr = !!a.problematico, ex = EV.excluidos.includes(a.id), mv = EV.movilidad.includes(a.id);
+      return `<tr data-id="${a.id}" class="${ex ? 'excluido' : ''}${pr ? ' es-prob' : ''}"><td>${esc(a.nombre)}</td><td>${esc(a.rol)}</td><td>${a.curso}</td><td>${a.paralelo}</td>
+        <td><div class="acc"><button type="button" class="tog pr" data-tog="pr" aria-pressed="${pr}"${quien(a)}>Problemático</button><button type="button" class="tog mv" data-tog="mv" aria-pressed="${mv}">Movilidad reducida</button><button type="button" class="tog ex" data-tog="ex" aria-pressed="${ex}">Rinde aparte</button></div></td></tr>`;
     }).join('') || '<tr><td colspan="5" class="usuario">Nadie coincide con el filtro.</td></tr>';
     const cap = capTotal(), n = nARendir();
     const sinPuerta = EV.movilidad.length ? EV.salas.filter(x => !OPC.get(x.codigo).puerta).map(x => nombreSala(x.codigo)) : [];
     $('#notaPuerta').innerHTML = sinPuerta.length ? `<div class="advertencia"><b>Falta indicar la puerta de ${sinPuerta.join(', ')}.</b> Hazlo en el paso Salas para sentar junto a ella a quienes tienen movilidad reducida. Si no, quedan en la primera fila, en la orilla.</div>` : '';
-    $('#barraAl').innerHTML = `A sentar: <b>${n}</b> · Adelante: <b>${EV.adelante.length}</b>${EV.movilidad.length ? ` · Movilidad reducida: <b>${EV.movilidad.length}</b>` : ''} · Rinden aparte: <b>${EV.excluidos.length}</b> · Puestos: <b>${cap}</b>` +
+    $('#barraAl').innerHTML = `A sentar: <b>${n}</b> · Problemáticos: <b>${EV.problematicos.length}</b>${EV.movilidad.length ? ` · Movilidad reducida: <b>${EV.movilidad.length}</b>` : ''} · Rinden aparte: <b>${EV.excluidos.length}</b> · Puestos separados: <b>${cap}</b>` +
       ` · ${estadoCap(n, () => 'caben todos')}`;
     actualizarPie();
   }
@@ -381,11 +450,11 @@
   const firma = () => {
     const mov = (EV.movilidad || []).length;
     const op = c => { const j = S.opcionesAJson(OPC.get(c)); if (!mov || !j.puerta) delete j.puerta; return j; };
-    return JSON.stringify(Object.assign({ s: EV.salas.map(s => [s.codigo, op(s.codigo)]), c: EV.cursos, m: EV.mezcla, a: EV.adelante.slice().sort(), x: EV.excluidos.slice().sort() },
+    return JSON.stringify(Object.assign({ s: EV.salas.map(s => [s.codigo, op(s.codigo)]), c: EV.cursos, m: EV.mezcla, a: (EV.problematicos || []).slice().sort(), x: EV.excluidos.slice().sort() },
       mov ? { r: EV.movilidad.slice().sort() } : {}));
   };
 
-  const conMarcas = a => Object.assign({}, a, { adelante: EV.adelante.includes(a.id), excluir: EV.excluidos.includes(a.id), movilidad: (EV.movilidad || []).includes(a.id) });
+  const conMarcas = a => Object.assign({}, a, { problematico: !!a.problematico, excluir: EV.excluidos.includes(a.id), movilidad: (EV.movilidad || []).includes(a.id) });
   async function sortear(semilla) {
     HIST = await D.historial(EV.cursos, EV.id);
     const reglas = {};
@@ -399,11 +468,21 @@
     });
     EV.semilla = semilla;
     EV.resultado = { semilla, salas: r.salas.map(s => ({ codigo: s.codigo, asignacion: s.asignacion, metricas: s.metricas })), sinPuesto: r.sinPuesto };
-    if (r.extra) toast(`No alcanzaban los puestos separados: ${r.extra} alumnos quedaron lado a lado en las primeras filas.`);
+    EV.problematicos = ALUMNOS.filter(a => a.problematico).map(a => a.id);
     EV.firma = firma();
     EV.manual = false;
     if (!EV.resultado.salas.some(s => s.codigo === RES_SALA)) RES_SALA = EV.resultado.salas[0].codigo;
     await guardar(true);
+    if (r.extra) avisoExtras(r);
+  }
+  // Ventana de aviso cuando no todos quedan separados (una vez por cada situación distinta).
+  function avisoExtras(r) {
+    const por = r.salas.filter(s => s.extra).map(s => nombreSala(s.codigo) + ': ' + s.extra);
+    const clave = EV.id + '|' + por.join(',');
+    if (clave === ULT_AVISO) return;
+    ULT_AVISO = clave;
+    setTimeout(() => avisar('No todos los alumnos quedan separados', `<p>No alcanzaban los puestos separados: <b>${r.extra} alumno${r.extra > 1 ? 's quedaron' : ' quedó'} al lado de otro compañero</b>, en sillas extra de las primeras filas, donde se les vigila mejor.</p>
+      <p>${por.length > 1 ? 'Por sala' : 'Sala'}: ${esc(por.join(' · '))}.</p><p>Si quieres que todos queden separados, vuelve al paso Salas y agrega otra sala.</p>`), 60);
   }
   const semillaNueva = () => 'S' + Date.now().toString(36).toUpperCase();
 
@@ -477,7 +556,7 @@
         <div class="res-grid">
           <div>
             <div class="pestanas" id="pestRes">${R.salas.map(s => `<button type="button" data-sala="${s.codigo}" aria-selected="${s.codigo === RES_SALA}">${nombreSala(s.codigo)} · ${Object.keys(s.asignacion).length}</button>`).join('')}</div>
-            <div class="colores leyenda" style="margin:0 0 10px">${grupos.map(g => `<span><i style="background:${color.get(g)};border-color:${color.get(g)}"></i>${g}</span>`).join('')}<span><i style="box-shadow:inset 0 0 0 2px var(--esquina)"></i>Adelante</span>${EV.movilidad.length ? '<span><i style="box-shadow:inset 0 0 0 2px var(--ok)"></i>Movilidad reducida</span>' : ''}${nExtra ? '<span><i class="ex"></i>Silla extra</span>' : ''}</div>
+            <div class="colores leyenda" style="margin:0 0 10px">${grupos.map(g => `<span><i style="background:${color.get(g)};border-color:${color.get(g)}"></i>${g}</span>`).join('')}${ALUMNOS.some(a => a.problematico) ? '<span><i class="lg-prob"></i>Problemático</span>' : ''}${EV.movilidad.length ? '<span><i style="box-shadow:inset 0 0 0 2px var(--ok)"></i>Movilidad reducida</span>' : ''}${nExtra ? '<span><i class="ex"></i>Silla extra</span>' : ''}</div>
             <div class="lienzo" id="lienzoRes"></div>
             <p class="ayuda-res" id="ayudaSel">${SEL ? 'Ahora haz clic en otro puesto, de esta u otra sala, para intercambiar o mover.' : 'Para cambiar a alguien de puesto, arrástralo a otro puesto: si está ocupado, los dos se intercambian. Para llevarlo a otra sala, déjalo un momento sobre la pestaña de esa sala. También sirve hacer clic en el alumno y luego en el otro puesto.'}</p>
           </div>
@@ -487,6 +566,7 @@
           <div><button type="button" class="btn" data-ir="-1">Atrás</button></div>
           <div class="der">
             <span class="descargas"><span>Lista del curso</span><button type="button" class="btn" id="btnPdf">PDF</button><button type="button" class="btn" id="btnExcel">Excel</button></span>
+            <span class="descargas"><span>Para firmar</span><button type="button" class="btn" id="btnFirmas" title="Plano de cada sala con el nombre de cada alumno en su puesto y una línea para que firme">Plano PDF</button></span>
             <button type="button" class="btn" id="btnResortear">Sortear de nuevo</button>
             <button type="button" class="btn" id="btnGuardar">Guardar</button>
             <button type="button" class="btn prim" id="btnPublicar">${EV.estado === 'publicada' ? 'Guardar y actualizar link' : 'Publicar'}</button>
@@ -504,7 +584,7 @@
       const g = a.curso + ' ' + a.paralelo;
       et.set(pid, {
         l1: corto(a), l2: a.paralelo, color: color.get(g),
-        clase: (EV.adelante.includes(aid) ? 'adelante' : EV.movilidad.includes(aid) ? 'movilidad' : '') + (ev.porId[pid].disponible ? '' : ' extra') + (SEL && SEL.codigo === RES_SALA && SEL.pid === pid ? ' sel-origen' : ''),
+        clase: (a.problematico ? 'problematico' : EV.movilidad.includes(aid) ? 'movilidad' : '') + (ev.porId[pid].disponible ? '' : ' extra') + (SEL && SEL.codigo === RES_SALA && SEL.pid === pid ? ' sel-origen' : ''),
         titulo: `${a.nombre} · rol ${a.rol} · ${a.curso} paralelo ${a.paralelo} · fila ${m.porId[pid].fila}${ev.porId[pid].disponible ? '' : ' · silla extra'}`
       });
     });
@@ -528,6 +608,11 @@
     $('#btnPdf').onclick = () => {
       S.descargarPdf(S.pdfListas(EV, POR_ID), `Lista ${EV.nombre} ${EV.fecha}`);
       toast('Lista descargada: una página por paralelo, con la sala de cada alumno.');
+    };
+    $('#btnFirmas').onclick = () => {
+      volcarOpc();
+      S.descargarPdf(S.pdfPlanoFirmas(EV, POR_ID), `Plano para firmar ${EV.nombre} ${EV.fecha}`);
+      toast('Plano descargado: una hoja por sala (o por sector), con el nombre de cada alumno en su puesto y una línea para firmar.');
     };
     $('#btnExcel').onclick = () => {
       const asis = asistenciaPorAlumno();
@@ -713,7 +798,7 @@
     if (b && !b.disabled && (b.closest('#paso') || b.closest('#pasos') || b.closest('#asistente'))) ir(b.dataset.ir);
   });
   let tRes = null;
-  window.addEventListener('resize', () => { clearTimeout(tRes); tRes = setTimeout(() => { if (EV && PASO === 1) refrescarSalas(); else if (EV && PASO === 5 && EV.resultado) pintarResultado(); }, 150); });
+  window.addEventListener('resize', () => { clearTimeout(tRes); tRes = setTimeout(() => { if (EV && PASO === 2) refrescarSalas(); else if (EV && PASO === 5 && EV.resultado) pintarResultado(); }, 150); });
 
   // Errores de conexión que no se atraparon en otro lado: se avisan sin romper la página.
   window.addEventListener('unhandledrejection', e => { if (e.reason && e.reason.message && e.reason.estado !== 401) toast(e.reason.message); });

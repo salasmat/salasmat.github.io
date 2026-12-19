@@ -38,15 +38,23 @@
     return '(' + out + ')';
   }
 
-  function Pdf() { this.paginas = []; this.actual = null; }
+  // Hoja A4 vertical por defecto; apaisada con Pdf(ALTO, ANCHO).
+  function Pdf(w, h) { this.paginas = []; this.actual = null; this.w = w || ANCHO; this.h = h || ALTO; }
   Pdf.prototype.pagina = function () { this.actual = []; this.paginas.push(this.actual); };
   Pdf.prototype.texto = function (x, y, txt, size, negrita, gris, alinear) {
     if (alinear === 'der') x -= ancho(txt, size, negrita);
+    else if (alinear === 'centro') x -= ancho(txt, size, negrita) / 2;
     const g = gris == null ? 0 : gris;
-    this.actual.push(`BT /${negrita ? 'F2' : 'F1'} ${size} Tf ${g} g ${x.toFixed(2)} ${(ALTO - y).toFixed(2)} Td ${cadena(txt)} Tj ET`);
+    this.actual.push(`BT /${negrita ? 'F2' : 'F1'} ${size} Tf ${g} g ${x.toFixed(2)} ${(this.h - y).toFixed(2)} Td ${cadena(txt)} Tj ET`);
+  };
+  // Rectángulo (x, y = esquina de arriba a la izquierda). relleno: gris de fondo o null.
+  Pdf.prototype.rect = function (x, y, w, h, grosor, gris, relleno) {
+    const r = `${x.toFixed(2)} ${(this.h - y - h).toFixed(2)} ${w.toFixed(2)} ${h.toFixed(2)} re`;
+    if (relleno != null) this.actual.push(`${relleno} g ${r} f`);
+    if (grosor) this.actual.push(`${gris == null ? 0 : gris} G ${grosor} w ${r} S`);
   };
   Pdf.prototype.linea = function (x1, y1, x2, y2, grosor, gris) {
-    this.actual.push(`${gris == null ? 0 : gris} G ${grosor || 0.5} w ${x1.toFixed(2)} ${(ALTO - y1).toFixed(2)} m ${x2.toFixed(2)} ${(ALTO - y2).toFixed(2)} l S`);
+    this.actual.push(`${gris == null ? 0 : gris} G ${grosor || 0.5} w ${x1.toFixed(2)} ${(this.h - y1).toFixed(2)} m ${x2.toFixed(2)} ${(this.h - y2).toFixed(2)} l S`);
   };
   Pdf.prototype.bytes = function (titulo) {
     const objs = [];
@@ -57,7 +65,7 @@
     const kids = this.paginas.map(ops => {
       const cont = ops.join('\n');
       const c = add(`<< /Length ${cont.length} >>\nstream\n${cont}\nendstream`);
-      return add(`<< /Type /Page /Parent ${paginas} 0 R /MediaBox [0 0 ${ANCHO} ${ALTO}] /Resources << /Font << /F1 ${f1} 0 R /F2 ${f2} 0 R >> >> /Contents ${c} 0 R >>`);
+      return add(`<< /Type /Page /Parent ${paginas} 0 R /MediaBox [0 0 ${this.w} ${this.h}] /Resources << /Font << /F1 ${f1} 0 R /F2 ${f2} 0 R >> >> /Contents ${c} 0 R >>`);
     });
     objs[catalogo - 1] = `<< /Type /Catalog /Pages ${paginas} 0 R >>`;
     objs[paginas - 1] = `<< /Type /Pages /Kids [${kids.map(k => k + ' 0 R').join(' ')}] /Count ${kids.length} >>`;
@@ -181,6 +189,108 @@
       pdf.texto(DER, ALTO - 28, `Página ${i + 1} de ${pdf.paginas.length}`, 8, false, 0.45, 'der');
     });
     return new Blob([pdf.bytes(titulo)], { type: 'application/pdf' });
+  };
+
+  /* ---------- plano para firmar ----------
+     Una hoja apaisada por sala con el plano visto desde la pizarra: en cada puesto
+     ocupado, el nombre del alumno y una línea para que firme. Solo se dibujan las
+     filas y columnas que tienen alumnos (con fila por medio no quedan huecos).
+     Si la sala no cabe con casillas cómodas, se parte por sector y por filas. */
+  function partirNombre(txt, size, max) {
+    const pal = String(txt).split(/\s+/).filter(Boolean), lineas = [];
+    let l = '';
+    pal.forEach(p => { const t = l ? l + ' ' + p : p; if (!l || ancho(t, size, true) <= max) l = t; else { lineas.push(l); l = p; } });
+    if (l) lineas.push(l);
+    if (lineas.length > 2) lineas.splice(1, lineas.length - 1, lineas.slice(1).join(' '));
+    return lineas.map(x => recortar(x, size, true, max));
+  }
+  S.pdfPlanoFirmas = function (ev, porId) {
+    const W = ALTO, H = ANCHO;                // A4 apaisado
+    const pdf = new Pdf(W, H);
+    const M = 30, ROT = 46, TOP = 96, BAJO = H - 36;
+    const MIN_W = 118, MAX_W = 200, MIN_H = 64, MAX_H = 92, PASILLO = 16;
+    const cuando = `${fechaTxt(ev.fecha)} · ${ev.horaInicio}–${ev.horaTermino}`;
+    ev.resultado.salas.forEach(rs => {
+      const m = S.modelo(rs.codigo), g = S.geometria(m), sala = m.sala;
+      const ocup = Object.keys(rs.asignacion).filter(pid => porId[rs.asignacion[pid]] && m.porId[pid]);
+      if (!ocup.length) return;
+      // Columnas con alumnos (sección:columna), de izquierda a derecha; filas con alumnos.
+      const cols = [...new Map(ocup.map(pid => { const a = m.porId[pid]; return [a.si + ':' + a.col, { k: a.si + ':' + a.col, si: a.si, x: g.pos[pid].x }]; })).values()]
+        .sort((a, b) => a.x - b.x || a.si - b.si);
+      const filas = [...new Set(ocup.map(pid => m.porId[pid].fila))].sort((a, b) => a - b);
+      const conPasillo = sala.separacion === 'pasillo';
+      // Trozos de columnas que caben en el ancho: primero por sector, después parejos.
+      const anchoUtil = W - M * 2 - ROT;
+      const caben = Math.max(1, Math.floor(anchoUtil / MIN_W));
+      const trozos = [];
+      const porSec = conPasillo ? [...new Set(cols.map(c => c.si))].map(si => cols.filter(c => c.si === si)) : [cols];
+      let actual = [];
+      const anchoDe = l => l.length * MIN_W + (conPasillo ? (new Set(l.map(c => c.si)).size - 1) * PASILLO : 0);
+      porSec.forEach(sec => {
+        if (actual.length && anchoDe(actual.concat(sec)) <= anchoUtil) { actual = actual.concat(sec); return; }
+        if (actual.length) trozos.push(actual);
+        if (sec.length <= caben) { actual = sec; return; }
+        const n = Math.ceil(sec.length / caben), t = Math.ceil(sec.length / n);
+        for (let i = 0; i < sec.length; i += t) trozos.push(sec.slice(i, i + t));
+        actual = [];
+      });
+      if (actual.length) trozos.push(actual);
+      const filasPag = Math.max(1, Math.floor((BAJO - TOP - 30) / MIN_H));
+      const nPagFil = Math.ceil(filas.length / filasPag), porPag = Math.ceil(filas.length / nPagFil);
+      const nombre = 'Sala ' + sala.nombre;
+      trozos.forEach((tc, ti) => {
+        for (let fi = 0; fi < filas.length; fi += porPag) {
+          const fs = filas.slice(fi, fi + porPag);
+          const enPag = ocup.filter(pid => fs.includes(m.porId[pid].fila) && tc.some(c => c.k === m.porId[pid].si + ':' + m.porId[pid].col));
+          if (!enPag.length) continue;
+          pdf.pagina();
+          const secs = [...new Set(tc.map(c => c.si))];
+          const parte = [trozos.length > 1 ? (secs.length === 1 && sala.secciones.length > 1 ? sala.secciones[secs[0]].nombre : 'Parte ' + (ti + 1) + ' de ' + trozos.length) : '',
+            nPagFil > 1 ? (fs.length > 1 ? `filas ${fs[0]} a ${fs[fs.length - 1]}` : 'fila ' + fs[0]) : ''].filter(Boolean).join(' · ');
+          pdf.texto(M, 30, 'Departamento de Matemática · Campus Vitacura', 8, false, 0.4);
+          pdf.texto(M, 48, recortar(ev.nombre, 11, false, W - 2 * M - 200), 11, false, 0.25);
+          pdf.texto(M, 72, nombre + (parte ? ' · ' + parte : ''), 18, true);
+          pdf.texto(W - M, 48, cuando, 10, false, 0.25, 'der');
+          pdf.texto(W - M, 72, 'Firma en tu puesto', 11, true, 0.25, 'der');
+          // Pizarra
+          const nG = secs.length - 1;
+          const cw = Math.min(MAX_W, (anchoUtil - (conPasillo ? nG * PASILLO : 0)) / tc.length);
+          const ch = Math.min(MAX_H, (BAJO - TOP - 30) / fs.length);
+          const totalW = cw * tc.length + (conPasillo ? nG * PASILLO : 0);
+          const x0 = M + ROT + (anchoUtil - totalW) / 2;
+          pdf.rect(x0, TOP - 6, totalW, 14, 0, 0, 0.2);
+          pdf.texto(x0 + totalW / 2, TOP + 4, 'PIZARRA', 7.5, true, 1, 'centro');
+          const xDe = {};
+          let x = x0, prevSi = null;
+          tc.forEach(c => { if (conPasillo && prevSi != null && c.si !== prevSi) x += PASILLO; xDe[c.k] = x; x += cw; prevSi = c.si; });
+          fs.forEach((f, ri) => {
+            const y = TOP + 22 + ri * ch;
+            pdf.texto(M + ROT - 8, y + ch / 2 + 3, 'Fila ' + f, 9, true, 0.35, 'der');
+            tc.forEach(c => {
+              const pid = ocup.find(p => m.porId[p].fila === f && m.porId[p].si + ':' + m.porId[p].col === c.k);
+              const cx = xDe[c.k] + 3, cy = y + 3, w = cw - 6, h = ch - 6;
+              if (!pid) return;
+              const al = porId[rs.asignacion[pid]];
+              pdf.rect(cx, cy, w, h, 0.7, 0.35);
+              const size = w > 150 ? 10.5 : 9.5;
+              const ls = partirNombre(al.nombre, size, w - 10);
+              ls.forEach((l, i) => pdf.texto(cx + 5, cy + 13 + i * (size + 1.5), l, size, true));
+              pdf.texto(cx + 5, cy + 13 + ls.length * (size + 1.5), al.curso + ' · ' + al.paralelo, 7, false, 0.45);
+              pdf.linea(cx + 5, cy + h - 11, cx + w - 5, cy + h - 11, 0.6, 0.2);
+              pdf.texto(cx + w / 2, cy + h - 3.5, 'firma', 6, false, 0.5, 'centro');
+            });
+          });
+        }
+      });
+    });
+    if (!pdf.paginas.length) pdf.pagina();
+    pdf.paginas.forEach((ops, i) => {
+      pdf.actual = ops;
+      pdf.linea(M, H - 26, W - M, H - 26, 0.3, 0.7);
+      pdf.texto(M, H - 14, recortar(ev.nombre, 8, false, 400), 8, false, 0.45);
+      pdf.texto(W - M, H - 14, `Página ${i + 1} de ${pdf.paginas.length}`, 8, false, 0.45, 'der');
+    });
+    return new Blob([pdf.bytes('Plano para firmar · ' + ev.nombre)], { type: 'application/pdf' });
   };
 
   // Descarga el archivo con un nombre legible.

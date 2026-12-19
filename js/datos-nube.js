@@ -73,8 +73,18 @@
       const p = await this.perfil();
       const filas = await N.leer('alumnos',
         `select=id,nombre,apellidos,rol,curso,paralelo&activo=eq.true&semestre=eq.${encodeURIComponent(p.semestre)}&curso=in.(${encodeURIComponent(lista(cursos))})&order=id`);
-      return filas.filter(a => seleccion[a.curso].includes(a.paralelo))
+      const elegidos = filas.filter(a => seleccion[a.curso].includes(a.paralelo))
         .map(a => ({ id: a.id, nombre: a.nombre, apellidos: a.apellidos && a.apellidos.length ? a.apellidos : null, rol: a.rol || '', curso: a.curso, paralelo: a.paralelo }));
+      // Problemáticos: se guardan por rol (sin dígito verificador), para todos los cursos y semestres.
+      const marcas = elegidos.length ? await N.rpc('problematicos_de', { p_claves: [...new Set(elegidos.map(S.claveAlumno))] }) : [];
+      const por = new Map((marcas || []).map(m => [m.clave, { por: m.por, fecha: m.fecha }]));
+      elegidos.forEach(a => { const p = por.get(S.claveAlumno(a)); a.problematico = !!p; a.marcaProb = p || null; });
+      return elegidos;
+    },
+
+    async marcarProblematico(a, marcar) {
+      const r = await N.rpc('marcar_problematico', { p_clave: S.claveAlumno(a), p_marcar: !!marcar });
+      return marcar ? (r || { por: (await this.perfil()).nombre, fecha: new Date().toISOString() }) : null;
     },
 
     async evaluaciones() {

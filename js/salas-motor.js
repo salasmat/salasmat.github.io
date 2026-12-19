@@ -109,12 +109,35 @@
     };
   };
 
+  // Opciones automáticas (versión 2): el sistema elige la separación de cada sala
+  // según cuántos alumnos hay. Las de la versión 1 (sin «v») se siguen leyendo igual,
+  // para que las distribuciones guardadas antes no cambien.
+  S.opcionesAuto = function () {
+    const op = S.opcionesBase();
+    delete op.patron; delete op.filaPorMedio;
+    return Object.assign(op, { v: 2, auto: true, separacion: 'max', pared: 'ambas' });
+  };
+
   // Para guardar las opciones (los Set y Map no pasan a JSON).
-  S.opcionesAJson = op => ({
+  S.opcionesAJson = op => (op.v === 2 ? {
+    v: 2, auto: !!op.auto, separacion: op.separacion, pared: op.pared,
+    filas: [...op.filas], columnas: [...op.columnas], asientos: [...op.asientos], puerta: op.puerta || ''
+  } : {
     patron: op.patron, filaPorMedio: op.filaPorMedio, pared: op.pared,
     filas: [...op.filas], columnas: [...op.columnas], asientos: [...op.asientos], puerta: op.puerta || ''
   });
   S.opcionesDesdeJson = j => {
+    if (j && j.v === 2) {
+      const op = S.opcionesAuto();
+      op.auto = !!j.auto;
+      op.separacion = j.separacion || 'zigzag';
+      op.pared = j.pared || 'ninguna';
+      op.filas = new Set(j.filas || []);
+      op.columnas = new Set(j.columnas || []);
+      op.asientos = new Map(j.asientos || []);
+      op.puerta = j.puerta || '';
+      return op;
+    }
     const op = S.opcionesBase();
     if (!j) return op;
     op.patron = j.patron || 'todas';
@@ -127,8 +150,149 @@
     return op;
   };
 
+  /* ---------- separación inteligente (opciones versión 2) ----------
+     Primero se quitan las sillas que no se usan (pared, bloqueos a mano) y
+     después se calcula la separación sobre las que quedan. Así, si la silla de
+     la pared no se usa, la de al lado pasa a usarse: no se pierden dos sillas.
+     Separaciones:
+       'max'      fila por medio y silla por medio: nadie al lado, adelante ni atrás.
+       'zigzag'   silla por medio, alternando entre filas: nadie al lado y, donde
+                  se puede, nadie justo adelante.
+       'sugerido' el patrón que se usó en el certamen conjunto (algunas salas).
+       'todas'    todas las sillas. */
+  const LADO = 1.6;      // dos sillas de una fila a esta distancia (en anchos de silla) o menos quedan lado a lado
+  const DETRAS = 0.6;    // una silla está justo detrás de otra si se corre menos que esto
+  const geoDe = m => m._geo || (m._geo = S.geometria(m));
+
+  // Tramos de una fila: sillas seguidas, sin pasillo ni silla sin usar entre medio.
+  function tramosDeFila(g, ids) {
+    const l = ids.slice().sort((a, b) => g.pos[a].x - g.pos[b].x), out = [];
+    let t = [];
+    l.forEach(id => { if (t.length && g.pos[id].x - g.pos[t[t.length - 1]].x > LADO) { out.push(t); t = []; } t.push(id); });
+    if (t.length) out.push(t);
+    return out;
+  }
+  // El sector izquierdo tiene el pasillo a la derecha (se ancla a la derecha) y viceversa.
+  const pasilloDer = (m, id) => m.sala.secciones[m.porId[id].si].ancla === 'der';
+
+  // Silla por medio en cada tramo: el máximo de sillas sin nadie al lado. Si el tramo
+  // es par hay dos formas; se elige la que deja menos alumnos justo detrás de otro
+  // (zigzag) y, si empatan, la que usa la silla del pasillo.
+  function sillaPorMedio(m, libres, usarFila) {
+    const g = geoDe(m), porFila = new Map(), elegidas = new Set();
+    libres.forEach(id => { if (usarFila && !usarFila(id)) return; const f = m.porId[id].fila; if (!porFila.has(f)) porFila.set(f, []); porFila.get(f).push(id); });
+    const enFila = new Map();
+    [...porFila.keys()].sort((a, b) => a - b).forEach(f => {
+      const prev = (enFila.get(f - 1) || []).map(id => g.pos[id].x);
+      const tomadas = [];
+      tramosDeFila(g, porFila.get(f)).forEach(t => {
+        const op = [t.filter((_, i) => i % 2 === 0)];
+        if (t.length % 2 === 0) op.push(t.filter((_, i) => i % 2 === 1));
+        const detras = l => l.filter(id => prev.some(x => Math.abs(x - g.pos[id].x) < DETRAS)).length;
+        const sinPasillo = l => ((pasilloDer(m, t[0]) ? l.includes(t[t.length - 1]) : l.includes(t[0])) ? 0 : 1);
+        op.sort((a, b) => b.length - a.length || detras(a) - detras(b) || sinPasillo(a) - sinPasillo(b));
+        op[0].forEach(id => { tomadas.push(id); elegidas.add(id); });
+      });
+      enFila.set(f, tomadas);
+    });
+    return elegidas;
+  }
+
+  // Fila por medio y silla por medio. En cada grupo de sectores (los separados por
+  // pasillo son independientes) se usan las filas impares o las pares, lo que dé más
+  // puestos; si empatan, las impares, que incluyen la primera fila.
+  function filaYSillaPorMedio(m, libres) {
+    const grupos = m.sala.separacion === 'espacio' ? [m.sala.secciones.map((_, i) => i)] : m.sala.secciones.map((_, i) => [i]);
+    const out = new Set();
+    grupos.forEach(gr => {
+      const deGrupo = libres.filter(id => gr.includes(m.porId[id].si));
+      const [imp, par] = [1, 0].map(p => sillaPorMedio(m, deGrupo, id => m.porId[id].fila % 2 === p));
+      (par.size > imp.size ? par : imp).forEach(id => out.add(id));
+    });
+    return out;
+  }
+
+  function evaluarV2(m, op) {
+    const pared = S.pared(m, op.pared);
+    const ps = m.sala.patronSugerido;
+    const motivo = {}, libres = [];
+    m.asientos.forEach(a => {
+      let mo = null;
+      if (op.filas.has(a.fila) || op.columnas.has(a.sec + ':' + a.col) || op.asientos.get(a.id) === 'bloq') mo = 'manual';
+      else if (pared.has(a.id)) mo = 'pared';
+      else if (op.separacion === 'sugerido' && ps && !(ps.columnas[a.sec] || []).includes(a.col)) mo = 'patron';
+      motivo[a.id] = mo;
+      if (!mo) libres.push(a.id);
+    });
+    const usar = op.separacion === 'max' ? filaYSillaPorMedio(m, libres)
+      : op.separacion === 'zigzag' ? sillaPorMedio(m, libres) : new Set(libres);
+    const porId = {};
+    let disponibles = 0;
+    m.asientos.forEach(a => {
+      let mo = motivo[a.id];
+      if (!mo && !usar.has(a.id)) mo = 'patron';
+      const forzado = op.asientos.get(a.id) === 'hab';
+      if (forzado) mo = null;
+      porId[a.id] = { disponible: !mo, motivo: mo, forzado };
+      if (!mo) disponibles++;
+    });
+    return { porId, disponibles, v2: true };
+  }
+
+  // Niveles de separación, del más separado al menos. El sistema usa el más
+  // separado en que caben todos los alumnos.
+  S.NIVELES = [
+    { separacion: 'max', pared: 'ambas' },
+    { separacion: 'max', pared: 'ninguna' },
+    { separacion: 'zigzag', pared: 'ambas' },
+    { separacion: 'zigzag', pared: 'ninguna' }
+  ];
+  S.SEPARACIONES = { max: 'Fila por medio y silla por medio', zigzag: 'Silla por medio, todas las filas', sugerido: 'Patrón del certamen conjunto', todas: 'Todas las sillas' };
+  // Texto corto de la separación de una sala.
+  S.textoSeparacion = function (op) {
+    if (op.v !== 2) return op.patron === 'todas' ? 'Todas las sillas' : op.patron === 'sugerido' ? 'Patrón del certamen conjunto' : (op.filaPorMedio ? 'Fila por medio y silla por medio' : 'Silla por medio');
+    const p = { ambas: ', sin las columnas de la pared', izq: ', sin la pared izquierda', der: ', sin la pared derecha' }[op.pared] || '';
+    return (S.SEPARACIONES[op.separacion] || 'Silla por medio') + p;
+  };
+
+  /* Configura solas las salas en modo automático para n alumnos.
+     items: [{ codigo, op }]; cambia op.separacion y op.pared de las salas con op.auto.
+     Parte con todas en el nivel más separado; mientras no quepan, afloja la sala que
+     más puestos gana; después vuelve a apretar las que se pueda sin dejar a nadie fuera.
+     Devuelve la capacidad total con la configuración elegida. */
+  S.autoConfigurar = function (items, n) {
+    const ult = S.NIVELES.length - 1;
+    const autos = items.filter(it => it.op.v === 2 && it.op.auto).map(it => ({ it, k: 0, cap: [] }));
+    const capDe = (a, k) => {
+      if (a.cap[k] == null) a.cap[k] = evaluarV2(S.modelo(a.it.codigo), Object.assign({}, a.it.op, S.NIVELES[k])).disponibles;
+      return a.cap[k];
+    };
+    const fijo = items.filter(it => !(it.op.v === 2 && it.op.auto)).reduce((t, it) => t + S.evaluar(S.modelo(it.codigo), it.op).disponibles, 0);
+    const total = () => fijo + autos.reduce((t, a) => t + capDe(a, a.k), 0);
+    while (total() < n) {
+      let mejor = null;
+      autos.forEach(a => {
+        for (let k = a.k + 1; k <= ult; k++) {
+          const gana = capDe(a, k) - capDe(a, a.k);
+          if (gana > 0) { if (!mejor || gana > mejor.gana) mejor = { a, k, gana }; break; }
+        }
+      });
+      if (!mejor) break;
+      mejor.a.k = mejor.k;
+    }
+    for (let cambio = true; cambio;) {
+      cambio = false;
+      autos.filter(a => a.k > 0).sort((x, y) => (capDe(x, x.k) - capDe(x, x.k - 1)) - (capDe(y, y.k) - capDe(y, y.k - 1))).forEach(a => {
+        if (a.k > 0 && total() - (capDe(a, a.k) - capDe(a, a.k - 1)) >= n) { a.k--; cambio = true; }
+      });
+    }
+    autos.forEach(a => Object.assign(a.it.op, S.NIVELES[a.k]));
+    return total();
+  };
+
   // Estado de cada puesto con las opciones: disponible o bloqueado (y por qué).
   S.evaluar = function (m, op) {
+    if (op.v === 2) return evaluarV2(m, op);
     const pared = S.pared(m, op.pared);
     const porId = {};
     let disponibles = 0;
@@ -179,7 +343,18 @@
       if (!porFila.has(a.fila)) porFila.set(a.fila, []);
       porFila.get(a.fila).push(a);
     });
-    return [...porFila.keys()].sort((a, b) => a - b).map(f => ({ fila: f, puestos: porFila.get(f).sort(ordenLR) }));
+    // Con la separación inteligente, en cada fila primero las sillas que quedan junto a menos alumnos
+    // (por ejemplo, la de la pared, que tiene un solo vecino).
+    const vecinosUsados = a => {
+      if (!ev.v2) return 0;
+      const g = geoDe(m);
+      return m.asientos.filter(b => b.fila === a.fila && b.id !== a.id && ev.porId[b.id].disponible && Math.abs(g.pos[b.id].x - g.pos[a.id].x) <= LADO).length;
+    };
+    return [...porFila.keys()].sort((a, b) => a - b).map(f => {
+      const l = porFila.get(f).sort(ordenLR);
+      if (ev.v2) { const v = new Map(l.map(a => [a.id, vecinosUsados(a)])); l.sort((a, b) => v.get(a.id) - v.get(b.id)); }
+      return { fila: f, puestos: l };
+    });
   };
   S.nExtras = (m, ev) => S.extras(m, ev).reduce((t, f) => t + f.puestos.length, 0);
 
@@ -215,7 +390,8 @@
     filas.forEach(f => { const q = cuota.get(f); if (q > 0) orden.push(...espaciar(porFila.get(f), q)); });
     for (const { puestos } of S.extras(m, ev)) {
       if (faltan <= 0) break;
-      const t = espaciar(puestos, Math.min(faltan, puestos.length));
+      const q = Math.min(faltan, puestos.length);
+      const t = ev.v2 ? puestos.slice(0, q) : espaciar(puestos, q);
       orden.push(...t); faltan -= t.length;
     }
     return orden.map(a => a.id);

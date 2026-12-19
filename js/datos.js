@@ -10,6 +10,23 @@
   const S = window.Salas = window.Salas || {};
   const CLAVE = 'salas-usm-demo-evaluaciones';
 
+  /* Rol USM sin el dígito verificador: «202173016-5», «202.173.016-5» y «2021730165»
+     quedan como «202173016». El dígito no se guarda (no hace falta para distinguirlos). */
+  S.rolBase = function (rol) {
+    let t = String(rol == null ? '' : rol).trim().toUpperCase().replace(/[.\s]/g, '');
+    if (!t) return '';
+    const m = t.match(/^(\d{5,11})-?[\dK]$/);
+    if (t.includes('-') && m) return m[1];
+    if (/^\d{10}$/.test(t) || /^\d{9}K$/.test(t)) return t.slice(0, 9);
+    return t.replace(/[^\dK]/g, '');
+  };
+  // Clave para recordar a un alumno entre cursos y semestres: su rol; si no tiene, su nombre.
+  S.claveAlumno = a => { const r = S.rolBase(a.rol); return r ? 'r:' + r : 'n:' + S.normalizar(a.nombre).replace(/\s+/g, ' '); };
+
+  // Problemáticos (modo de prueba: en este navegador). Se recuerdan entre cursos y semestres.
+  const CLAVE_PROB = 'salas-usm-demo-problematicos';
+  const leerProb = () => { try { return JSON.parse(localStorage.getItem(CLAVE_PROB) || '{}'); } catch (e) { return {}; } };
+
   const CURSOS_DEMO = [
     ['MAT021', { 100: 52, 101: 48, 102: 45, 103: 40 }],
     ['MAT022', { 200: 44, 201: 38 }],
@@ -92,7 +109,19 @@
 
     // seleccion: { MAT021: ['100', '101'], ... }
     async alumnos(seleccion) {
-      return alumnos().filter(a => (seleccion[a.curso] || []).includes(a.paralelo)).map(a => Object.assign({}, a));
+      const pr = leerProb();
+      return alumnos().filter(a => (seleccion[a.curso] || []).includes(a.paralelo)).map(a => {
+        const p = pr[S.claveAlumno(a)];
+        return Object.assign({}, a, { problematico: !!p, marcaProb: p || null });
+      });
+    },
+
+    // Marca o desmarca a un alumno como problemático (para todos los cursos y semestres).
+    async marcarProblematico(a, marcar) {
+      const pr = leerProb(), k = S.claveAlumno(a);
+      if (marcar) pr[k] = { por: 'Profesor de prueba', fecha: new Date().toISOString() }; else delete pr[k];
+      try { localStorage.setItem(CLAVE_PROB, JSON.stringify(pr)); } catch (e) { throw new Error('No se pudo guardar en este navegador.'); }
+      return marcar ? pr[k] : null;
     },
 
     async evaluaciones() {
@@ -126,7 +155,7 @@
 
     /* Vista del ayudante: busca una evaluación publicada por su código y entrega
        solo lo necesario para ubicar a los alumnos: nombre, curso y paralelo de
-       cada puesto. Sin rol, sin marcas «adelante» y sin datos del profesor.
+       cada puesto. Sin rol, sin marcas (problemáticos, movilidad) y sin datos del profesor.
        El link abre 15 minutos antes de la hora de inicio y vale hasta el fin del
        día siguiente a la evaluación. Antes de abrir no entrega ningún alumno.
        Respuestas: null (no existe o se retiró), { expirada: true, nombre },

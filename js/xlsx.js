@@ -146,17 +146,157 @@
     return [{ nombre: 'CSV', filas }];
   }
 
+  // ---------- Excel antiguo (.xls, Excel 97-2003: un «archivo compuesto» con el libro en BIFF8) ----------
+  function archivoCompuesto(b) {
+    const tamSec = 1 << u16(b, 30), tamMini = 1 << u16(b, 32);
+    const sec = n => 512 + n * tamSec;
+    // Tabla FAT: sus sectores están en la DIFAT (109 en la cabecera, el resto encadenado).
+    const difat = [];
+    for (let i = 0; i < 109; i++) { const v = u32(b, 76 + i * 4); if (v < 0xFFFFFFFA) difat.push(v); }
+    let d = u32(b, 68), nd = u32(b, 72);
+    while (nd-- > 0 && d < 0xFFFFFFFA) {
+      const p = sec(d), porSec = tamSec / 4 - 1;
+      for (let i = 0; i < porSec; i++) { const v = u32(b, p + i * 4); if (v < 0xFFFFFFFA) difat.push(v); }
+      d = u32(b, p + porSec * 4);
+    }
+    const fat = [];
+    difat.forEach(s => { const p = sec(s); for (let i = 0; i < tamSec / 4; i++) fat.push(u32(b, p + i * 4)); });
+    const cadena = (ini, tabla) => { const out = []; for (let s = ini, k = 0; s < 0xFFFFFFFA && k < tabla.length; s = tabla[s], k++) out.push(s); return out; };
+    const leer = (ini, tam) => {
+      const out = new Uint8Array(cadena(ini, fat).length * tamSec);
+      cadena(ini, fat).forEach((s, i) => out.set(b.subarray(sec(s), sec(s) + tamSec), i * tamSec));
+      return tam == null ? out : out.subarray(0, tam);
+    };
+    const dir = leer(u32(b, 48));
+    const entradas = [];
+    for (let p = 0; p + 128 <= dir.length; p += 128) {
+      const ln = u16(dir, p + 64), tipo = dir[p + 66];
+      if (!tipo) continue;
+      let nombre = ''; for (let i = 0; i < Math.max(0, ln - 2); i += 2) nombre += String.fromCharCode(u16(dir, p + i));
+      entradas.push({ nombre, tipo, ini: u32(dir, p + 116), tam: u32(dir, p + 120) });
+    }
+    const raiz = entradas.find(e => e.tipo === 5);
+    const corte = u32(b, 56);
+    return function flujo(nombre) {
+      const e = entradas.find(x => x.tipo === 2 && x.nombre.toLowerCase() === nombre.toLowerCase());
+      if (!e) return null;
+      if (e.tam >= corte || !raiz) return leer(e.ini, e.tam);
+      // Flujo chico: va en el «mini flujo» de la raíz.
+      const minifat = []; const mf = leer(u32(b, 60));
+      for (let i = 0; i < mf.length; i += 4) minifat.push(u32(mf, i));
+      const mini = leer(raiz.ini, raiz.tam), out = new Uint8Array(e.tam);
+      cadena(e.ini, minifat).forEach((s, i) => out.set(mini.subarray(s * tamMini, s * tamMini + tamMini).subarray(0, Math.max(0, e.tam - i * tamMini)), i * tamMini));
+      return out;
+    };
+  }
+
+  function leerXls(buf) {
+    const b = new Uint8Array(buf);
+    if (u32(b, 0) !== 0xE011CFD0) {
+      // Muchos sistemas exportan «.xls» que en realidad es una página web o un texto.
+      const txt = new TextDecoder('utf-8').decode(b.subarray(0, 200000));
+      if (/<table[\s>]/i.test(txt)) return leerTablaHtml(txt);
+      return leerCsv(txt);
+    }
+    const flujo = archivoCompuesto(b);
+    const w = flujo('Workbook') || flujo('Book');
+    if (!w) throw new Error('El archivo .xls no trae un libro de Excel.');
+    const dv = new DataView(w.buffer, w.byteOffset, w.byteLength);
+    const f64 = i => dv.getFloat64(i, true);
+    const latin = new TextDecoder('windows-1252');
+    // Registros, juntando los CONTINUE (0x3C) con el anterior pero recordando dónde empiezan.
+    const regs = [];
+    for (let p = 0; p + 4 <= w.length;) {
+      const id = u16(w, p), len = u16(w, p + 2), datos = w.subarray(p + 4, p + 4 + len);
+      if (id === 0x3C && regs.length) regs[regs.length - 1].partes.push(datos);
+      else regs.push({ id, pos: p, partes: [datos] });
+      p += 4 + len;
+    }
+    // Lector de cadenas Unicode de Excel que pueden partirse entre registros CONTINUE.
+    function lectorCadenas(partes) {
+      let k = 0, i = 0;
+      const byte = () => { while (i >= partes[k].length) { k++; i = 0; } return partes[k][i++]; };
+      const u16l = () => byte() | (byte() << 8);
+      const u32l = () => (u16l() | (u16l() << 16)) >>> 0;
+      const saltar = n => { for (let j = 0; j < n; j++) byte(); };
+      function cadena(largo16) {
+        const cch = largo16 ? u16l() : byte();
+        let fl = byte(), s = '';
+        const rich = fl & 8 ? u16l() : 0, ext = fl & 4 ? u32l() : 0;
+        for (let n = 0; n < cch; n++) {
+          if (i >= partes[k].length) { k++; i = 0; fl = partes[k][i++]; }   // al cruzar un CONTINUE, viene de nuevo la marca de ancho
+          s += fl & 1 ? String.fromCharCode(u16l()) : latin.decode(new Uint8Array([byte()]));
+        }
+        saltar(rich * 4 + ext);
+        return s;
+      }
+      return { cadena, u32l, fin: () => k >= partes.length - 1 && i >= partes[partes.length - 1].length };
+    }
+    const sst = [], hojasDef = [];
+    regs.forEach(r => {
+      if (r.id === 0xFC) {
+        const L = lectorCadenas(r.partes);
+        L.u32l(); const n = L.u32l();
+        for (let j = 0; j < n; j++) { try { sst.push(L.cadena(true)); } catch (e) { break; } }
+      } else if (r.id === 0x85) {
+        const d = r.partes[0], pos = u32(d, 0), tipo = d[5];
+        const L = lectorCadenas([d.subarray(6)]);
+        if (tipo === 0) hojasDef.push({ nombre: L.cadena(false), pos, oculta: d[4] !== 0 });
+      }
+    });
+    const rk = (v) => { let n; if (v & 2) n = (v >> 2); else { const t = new DataView(new ArrayBuffer(8)); t.setUint32(4, v & 0xFFFFFFFC, true); n = t.getFloat64(0, true); } return v & 1 ? n / 100 : n; };
+    const hojas = hojasDef.map(h => {
+      const filas = [];
+      const poner = (f, c, v) => { while (filas.length <= f) filas.push([]); const fila = filas[f]; while (fila.length < c) fila.push(''); fila[c] = String(v == null ? '' : v).trim(); };
+      let i = regs.findIndex(r => r.pos === h.pos);
+      if (i < 0) return { nombre: h.nombre, filas };
+      let formula = null;
+      for (i++; i < regs.length && regs[i].id !== 0x0A; i++) {
+        const r = regs[i], d = r.partes[0];
+        const fila = () => u16(d, 0), col = () => u16(d, 2);
+        if (r.id === 0xFD) poner(fila(), col(), sst[u32(d, 6)]);
+        else if (r.id === 0x203) poner(fila(), col(), numeroATexto(new DataView(d.buffer, d.byteOffset, d.byteLength).getFloat64(6, true)));
+        else if (r.id === 0x27E) poner(fila(), col(), numeroATexto(rk(u32(d, 6))));
+        else if (r.id === 0xBD) { const c1 = col(), n = (d.length - 6) / 6; for (let j = 0; j < n; j++) poner(fila(), c1 + j, numeroATexto(rk(u32(d, 4 + j * 6 + 2)))); }
+        else if (r.id === 0x204 || r.id === 0xD6) poner(fila(), col(), lectorCadenas([d.subarray(6)]).cadena(true));
+        else if (r.id === 0x205) poner(fila(), col(), d[7] ? '' : (d[6] ? 'VERDADERO' : 'FALSO'));
+        else if (r.id === 0x06) {
+          if (u16(d, 12) === 0xFFFF) { formula = d[6] === 0 ? { f: fila(), c: col() } : null; if (d[6] === 1) poner(fila(), col(), d[8] ? 'VERDADERO' : 'FALSO'); }
+          else poner(fila(), col(), numeroATexto(new DataView(d.buffer, d.byteOffset, d.byteLength).getFloat64(6, true)));
+        } else if (r.id === 0x207 && formula) { poner(formula.f, formula.c, lectorCadenas(r.partes).cadena(true)); formula = null; }
+      }
+      return { nombre: h.nombre, filas, oculta: h.oculta };
+    });
+    const visibles = hojas.filter(h => !h.oculta);
+    return (visibles.length ? visibles : hojas).map(h => ({ nombre: h.nombre, filas: h.filas }));
+  }
+
+  // Tabla HTML (algunos sistemas la guardan con extensión .xls).
+  function leerTablaHtml(html) {
+    const doc = typeof DOMParser !== 'undefined' ? new DOMParser().parseFromString(html, 'text/html') : null;
+    if (!doc) return [{ nombre: 'Hoja', filas: [] }];
+    return [...doc.querySelectorAll('table')].map((t, i) => ({
+      nombre: 'Tabla ' + (i + 1),
+      filas: [...t.rows].map(r => [...r.cells].flatMap(c => [c.textContent.replace(/\s+/g, ' ').trim()].concat(Array(Math.max(0, (c.colSpan || 1) - 1)).fill(''))))
+    })).filter(h => h.filas.length);
+  }
+
   S.leerXlsx = leerXlsx;
+  S.leerXls = leerXls;
   S.leerCsv = leerCsv;
   S.leerPlanilla = async function (archivo) {
     const nombre = String(archivo.name || '').toLowerCase();
-    if (/\.xls$/.test(nombre)) throw new Error('Es un Excel antiguo (.xls). Ábrelo en Excel y guárdalo como «Libro de Excel (.xlsx)».');
-    if (/\.(csv|txt)$/.test(nombre)) {
-      const buf = new Uint8Array(await archivo.arrayBuffer());
+    const buf = await archivo.arrayBuffer(), b = new Uint8Array(buf);
+    // Se decide por el contenido, no por la extensión (hay .xls que son .xlsx y al revés).
+    if (u32(b, 0) === 0xE011CFD0) return leerXls(buf);
+    if (u32(b, 0) === 0x04034b50) return leerXlsx(buf);
+    if (/\.xls$/.test(nombre)) return leerXls(buf);
+    if (/\.(csv|txt)$/.test(nombre) || !/\.xlsx$/.test(nombre)) {
       let txt;
-      try { txt = new TextDecoder('utf-8', { fatal: true }).decode(buf); } catch (e) { txt = new TextDecoder('windows-1252').decode(buf); }
+      try { txt = new TextDecoder('utf-8', { fatal: true }).decode(b); } catch (e) { txt = new TextDecoder('windows-1252').decode(b); }
+      if (/<table[\s>]/i.test(txt)) return leerTablaHtml(txt);
       return leerCsv(txt);
     }
-    return leerXlsx(await archivo.arrayBuffer());
+    return leerXlsx(buf);
   };
 })();

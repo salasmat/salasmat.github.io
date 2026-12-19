@@ -10,8 +10,8 @@
      curso      vecinos del mismo curso (útil con dos cursos en una sala)
      apellido   vecinos con un apellido en común (posibles hermanos o primos)
      historial  vecinos que ya se sentaron juntos en un sorteo anterior
-     adelante   alumnos marcados «ubicar adelante»: cerca de la pizarra y
-                separados entre sí
+     problematico  alumnos que algún profesor marcó como problemáticos: cerca de
+                la pizarra, lo más lejos posible entre sí y repartidos entre las salas
      movilidad  alumnos con movilidad reducida: lo más cerca posible de la
                 puerta (si la sala no la tiene indicada, primera fila, en la orilla)
 
@@ -141,7 +141,10 @@
         }
       });
     } else {
-      const seq = intercalar(alumnos, r);
+      // Los problemáticos se reparten parejo en la secuencia: así cada sala recibe su parte.
+      const pr = barajar(alumnos.filter(prob), r), resto = intercalar(alumnos.filter(a => !prob(a)), r);
+      const seq = resto.slice();
+      pr.forEach((a, i) => seq.splice(Math.min(seq.length, Math.round((i + 0.5) * (resto.length + pr.length) / pr.length - 0.5)), 0, a));
       const cuotas = cfg.llenarSalas === 'orden' ? cuotasEnOrden(caps, seq.length) : cuotasProporcionales(caps, seq.length);
       let p = 0;
       cuotas.forEach((q, i) => { porSala[i] = seq.slice(p, p + q); p += q; });
@@ -160,6 +163,9 @@
   };
 
   // ---------- sentar a los alumnos de una sala ----------
+  // Problemático (las evaluaciones antiguas traían la marca «adelante», que se trata igual).
+  const prob = a => !!(a.problematico || a.adelante);
+
   function costoPar(A, B, R, hist) {
     let c = 0;
     if (A.curso === B.curso) {
@@ -168,7 +174,7 @@
     }
     if (R.apellido && A._ap.some(x => B._ap.includes(x))) c += R.apellido;
     if (R.historial && hist.has(clavePar(A.id, B.id))) c += R.historial;
-    if (R.adelante && A.adelante && B.adelante) c += R.adelante * 4;
+    if (R.problematico && prob(A) && prob(B)) c += R.problematico * 4;
     return c;
   }
 
@@ -201,10 +207,21 @@
     const filaR = puestos.map(id => rango.get(m.porId[id].fila));
     const al = barajar(alumnos.slice(0, n), r);   // al[i] = alumno en el puesto i
 
-    const propio = (i) => (R.adelante && al[i].adelante ? R.adelante * 3 * filaR[i] : 0) + (distP && R.movilidad && al[i].movilidad ? R.movilidad * distP[i] : 0);
-    const local = (i) => { let c = propio(i); ady[i].forEach(([j, w]) => { c += w * costoPar(al[i], al[j], R, hist); }); return c; };
+    // Problemáticos: además de no quedar vecinos, se alejan entre sí dentro de un radio de unas 4 sillas.
+    const hayProb = alumnos.filter(prob).length > 1;
+    const cerca = puestos.map(() => []);
+    if (hayProb) {
+      const g = S.geometria(m);
+      for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
+        const a = g.pos[puestos[i]], b = g.pos[puestos[j]], d = Math.hypot(a.x - b.x, (a.y - b.y) * 0.8);
+        if (d < 4.2) { const w = (4.2 - d) / 4.2; cerca[i].push([j, w]); cerca[j].push([i, w]); }
+      }
+    }
+    const propio = (i) => (R.problematico && prob(al[i]) ? R.problematico * 3 * filaR[i] : 0) + (distP && R.movilidad && al[i].movilidad ? R.movilidad * distP[i] : 0);
+    const lejos = (i) => { let c = 0; if (hayProb && prob(al[i])) cerca[i].forEach(([j, w]) => { if (prob(al[j])) c += R.problematico * 3 * w; }); return c; };
+    const local = (i) => { let c = propio(i) + lejos(i); ady[i].forEach(([j, w]) => { c += w * costoPar(al[i], al[j], R, hist); }); return c; };
     let total = 0;
-    for (let i = 0; i < n; i++) total += propio(i);
+    for (let i = 0; i < n; i++) total += propio(i) + lejos(i) / 2;
     aristas.forEach(([a, b, w]) => { total += w * costoPar(al[idx.get(a)], al[idx.get(b)], R, hist); });
 
     // Recocido simulado: intercambios de dos alumnos.
@@ -227,7 +244,7 @@
     return { asignacion, costo: total, metricas: medir(puestos, aristas, idx, al, filaR, hist) };
   }
 
-  function metricasVacias() { return { alLado: 0, pegados: 0, mismoParalelo: 0, mismoCurso: 0, apellido: 0, repetidos: 0, adelanteFilaMedia: null, adelanteJuntos: 0 }; }
+  function metricasVacias() { return { alLado: 0, pegados: 0, mismoParalelo: 0, mismoCurso: 0, apellido: 0, repetidos: 0, problematicoFilaMedia: null, problematicosJuntos: 0 }; }
   function medir(puestos, aristas, idx, al, filaR, hist) {
     const mt = metricasVacias();
     aristas.forEach(([a, b, w]) => {
@@ -237,13 +254,13 @@
         if (w > 1) mt.pegados++;
         if (A.curso === B.curso) { mt.mismoCurso++; if (A.paralelo === B.paralelo) mt.mismoParalelo++; }
         if (A._ap.some(x => B._ap.includes(x))) mt.apellido++;
-        if (A.adelante && B.adelante) mt.adelanteJuntos++;
+        if (prob(A) && prob(B)) mt.problematicosJuntos++;
       }
       if (w >= 0.6 && hist.has(clavePar(A.id, B.id))) mt.repetidos++;
     });
     const filas = [];
-    al.forEach((A, i) => { if (A.adelante) filas.push(filaR[i] + 1); });
-    if (filas.length) mt.adelanteFilaMedia = filas.reduce((a, b) => a + b, 0) / filas.length;
+    al.forEach((A, i) => { if (prob(A)) filas.push(filaR[i] + 1); });
+    if (filas.length) mt.problematicoFilaMedia = filas.reduce((a, b) => a + b, 0) / filas.length;
     return mt;
   }
 
@@ -273,14 +290,14 @@
     return resultado;
   };
 
-  S.REGLAS_BASE = { paralelo: 3, curso: 2, apellido: 4, historial: 6, adelante: 5, movilidad: 8 };
+  S.REGLAS_BASE = { paralelo: 3, curso: 2, apellido: 4, historial: 6, problematico: 5, movilidad: 8 };
 
   /* cfg = {
-       alumnos: [{ id, nombre, curso, paralelo, apellidos?, adelante?, excluir? }],
+       alumnos: [{ id, nombre, curso, paralelo, apellidos?, problematico?, movilidad?, excluir? }],
        salas:   [{ codigo, opciones, llenado: 'adelante'|'repartir' }],
        reparto: 'mezclado' | 'paralelo' | 'curso',
        llenarSalas: 'parejo' | 'orden',
-       reglas:  { paralelo, curso, apellido, historial, adelante },
+       reglas:  { paralelo, curso, apellido, historial, problematico, movilidad },
        historial: [[idA, idB], ...],
        semilla: 'texto'
      } */
@@ -322,8 +339,8 @@
       const m = S.modelo(s.codigo), ev = S.evaluar(m, s.opciones || S.opcionesBase());
       return { m, ev, res, g: S.geometria(m), puerta: (s.opciones && s.opciones.puerta) || '' };
     }).filter(Boolean);
-    // Primero los de movilidad reducida, después los que van adelante, después el resto (al azar).
-    const prioridad = a => (a.movilidad ? 2 : a.adelante ? 1 : 0);
+    // Primero los de movilidad reducida, después los problemáticos, después el resto (al azar).
+    const prioridad = a => (a.movilidad ? 2 : prob(a) ? 1 : 0);
     const nuevos = barajar(cfg.nuevos.map(prep), r).sort((x, y) => prioridad(y) - prioridad(x));
     const sinPuesto = [], ubicados = [];
     const costo = (al, s, pid) => {
@@ -335,7 +352,12 @@
         if (B) c += w * costoPar(al, B, R, hist);
       });
       const fila = s.m.porId[pid].fila - 1;
-      if (R.adelante && al.adelante) c += R.adelante * 3 * fila;
+      if (R.problematico && prob(al)) {
+        c += R.problematico * 3 * fila;
+        const g = s.g, p = g.pos[pid];
+        Object.keys(s.res.asignacion).forEach(q => { const B = porId[s.res.asignacion[q]], b = g.pos[q];
+          if (B && prob(B) && b) { const d = Math.hypot(p.x - b.x, (p.y - b.y) * 0.8); if (d < 4.2) c += R.problematico * 3 * (4.2 - d) / 4.2; } });
+      }
       if (R.movilidad && al.movilidad) c += R.movilidad * S.distPuerta(s.g, pid, s.puerta);
       // Desempate: la sala menos llena y, dentro de ella, más cerca de la pizarra.
       return c + 0.5 * Object.keys(s.res.asignacion).length / Math.max(1, s.ev.disponibles) + 0.01 * fila + r() * 0.001;
