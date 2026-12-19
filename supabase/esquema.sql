@@ -14,7 +14,10 @@
 -- * El link del ayudante es una función pública que responde solo por
 --   código, aplica el horario (abre 15 minutos antes, vence al terminar
 --   el día siguiente) con la hora del servidor y entrega nombre, curso y
---   paralelo de cada puesto. Nunca el rol ni las marcas «adelante».
+--   paralelo de cada puesto. Nunca el rol ni las marcas (problemáticos).
+-- * Problemáticos: los marcan los profesores y se recuerdan por rol (sin
+--   dígito verificador) para todos los cursos y semestres. Solo los ven
+--   los profesores con la sesión iniciada; nunca el link del ayudante.
 -- * No se guarda el RUT.
 -- =====================================================================
 
@@ -79,7 +82,7 @@ create table if not exists public.evaluaciones (
   hora_termino time,
   estado text not null default 'borrador' check (estado in ('borrador', 'publicada')),
   codigo text unique,
-  datos jsonb not null default '{}'::jsonb,   -- salas, cursos, mezcla, adelante, excluidos, resultado…
+  datos jsonb not null default '{}'::jsonb,   -- salas, cursos, mezcla, problemáticos, excluidos, resultado…
   creado timestamptz not null default now(),
   actualizado timestamptz not null default now()
 );
@@ -606,6 +609,44 @@ begin
 end; $$;
 
 -- =====================================================================
+-- Problemáticos (registro de los profesores, entre semestres)
+-- =====================================================================
+-- clave: «r:<rol sin dígito verificador>» o, si el alumno no tiene rol,
+-- «n:<nombre normalizado>». Eliminar un semestre no borra este registro.
+create table if not exists public.problematicos (
+  clave text primary key,
+  marcado_por uuid references public.perfiles (id) on delete set null,
+  marcado timestamptz not null default now()
+);
+alter table public.problematicos enable row level security;
+revoke all on public.problematicos from anon, authenticated;
+
+-- Marcas de una lista de alumnos, con quién marcó y cuándo.
+create or replace function public.problematicos_de(p_claves text[]) returns jsonb
+language plpgsql stable security definer set search_path = '' as $$
+begin
+  if not public.puede_usar() then raise exception 'Sin permiso.' using errcode = '42501'; end if;
+  return (select coalesce(jsonb_agg(jsonb_build_object('clave', x.clave, 'por', coalesce(p.nombre, 'Un profesor'), 'fecha', x.marcado)), '[]'::jsonb)
+          from public.problematicos x left join public.perfiles p on p.id = x.marcado_por
+          where x.clave = any (p_claves));
+end; $$;
+
+create or replace function public.marcar_problematico(p_clave text, p_marcar boolean) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare v_clave text := trim(coalesce(p_clave, ''));
+begin
+  if not public.puede_usar() then raise exception 'Sin permiso.' using errcode = '42501'; end if;
+  if v_clave !~ '^(r|n):.{2,200}$' then raise exception 'Alumno no válido.' using errcode = 'P0001'; end if;
+  if p_marcar then
+    insert into public.problematicos (clave, marcado_por) values (v_clave, auth.uid())
+      on conflict (clave) do update set marcado_por = excluded.marcado_por, marcado = now();
+    return (select jsonb_build_object('por', coalesce(p.nombre, 'Un profesor'), 'fecha', now()) from public.perfiles p where p.id = auth.uid());
+  end if;
+  delete from public.problematicos where clave = v_clave;
+  return null;
+end; $$;
+
+-- =====================================================================
 -- Permisos de las funciones (Supabase deja ejecutar todo por defecto)
 -- =====================================================================
 revoke all on function public.semestre_actual() from public, anon;
@@ -628,3 +669,5 @@ revoke all on function public.asistencia_evaluacion(uuid), public.ayudante_marca
 grant execute on function public.asistencia_evaluacion(uuid) to authenticated;
 grant execute on function public.ayudante_marcar(text, text, text, boolean), public.ayudante_confirmar(text, text, int) to anon, authenticated;
 grant execute on function public.vista_ayudante(text) to anon, authenticated;
+revoke all on function public.problematicos_de(text[]), public.marcar_problematico(text, boolean) from public, anon;
+grant execute on function public.problematicos_de(text[]), public.marcar_problematico(text, boolean) to authenticated;
