@@ -1,7 +1,7 @@
 # Distribución de salas · Departamento de Matemática USM, Campus Vitacura
 
 Reparte a los alumnos en las salas para cada evaluación y entrega a los ayudantes la distribución en vivo.
-Diseñado y desarrollado por Nicolás Soto Gómez.
+Hecho por Nicolás Soto.
 
 ## Los dos links
 
@@ -16,7 +16,7 @@ Al publicar una evaluación, el profesor ve el **código**, el **link directo** 
 
 - **Administración** (en `profesor.html`, con *Acceso a administración* bajo el formulario de entrada, o directo en `/#admin`): carga las listas de curso desde Excel o pegándolas (un archivo por curso, un libro con varias hojas o una hoja con varios cursos; columnas en cualquier orden), las actualiza cuantas veces haga falta mostrando antes quién entra, quién sale y quién cambia de paralelo, crea las cuentas de los profesores (usuario y clave inicial `n.apellido`, que deben cambiar al entrar) y maneja los **semestres**.
 - **Semestres:** cada uno guarda sus listas y sus evaluaciones. Los profesores trabajan en el semestre actual; los demás quedan guardados y se puede volver a ellos. Un semestre se elimina solo desde el panel, sin poder hacerlo con el actual y escribiendo su nombre para confirmar. Nombres válidos: `2027-1`, `2027-2`, o con un programa aparte, como `2026-2 PAE`.
-- **Profesores** (`profesor.html`): asistente en seis pasos (Evaluación, Salas, Cursos, Mezcla, Alumnos, Resultado). Las reglas de mezcla se aplican siempre y no se muestran. Lista del curso en PDF y Excel, una página u hoja por paralelo con la sala de cada alumno (sin puestos) y un resumen por sala. Marcas por alumno: adelante, movilidad reducida (junto a la puerta que se indica en cada sala) y rinde aparte. En el resultado se arrastra a un alumno a otro puesto para moverlo o intercambiarlo. Si la lista del curso cambió después de hacer la distribución, el resultado lo avisa y permite ubicar solo a los nuevos sin mover a nadie más. Con la evaluación publicada, muestra la asistencia que marcaron los ayudantes (por sala y por paralelo, con los ausentes) y la agrega al Excel.
+- **Profesores** (`profesor.html`): asistente en seis pasos (Evaluación, Cursos, Salas, Mezcla, Alumnos, Resultado). La separación de cada sala la decide el sistema según cuántos alumnos rinden (fila y silla por medio, zigzag, columnas de la pared), con ajustes avanzados para hacerlo a mano; si no alcanzan los puestos separados, un aviso con «Entendido». Las reglas de mezcla se aplican siempre y no se muestran. Lista del curso en PDF y Excel, una página u hoja por paralelo con la sala de cada alumno (sin puestos) y un resumen por sala. Plano PDF para firmar (nombre y línea de firma en cada puesto). Marcas por alumno: problemático (guardado por rol para todos los cursos y semestres, visible solo para profesores; en el sorteo quedan adelante y separados entre sí), movilidad reducida (junto a la puerta que se indica en cada sala) y rinde aparte. En el resultado se arrastra a un alumno a otro puesto para moverlo o intercambiarlo. Si la lista del curso cambió después de hacer la distribución, el resultado lo avisa y permite ubicar solo a los nuevos sin mover a nadie más. Con la evaluación publicada, muestra la asistencia que marcaron los ayudantes (por sala y por paralelo, con los ausentes) y la agrega al Excel.
 - **Ayudantes** (`ayudante.html`): sala con los nombres, hora y término, buscador, reloj, proyección a pantalla completa e impresión. Abre 15 minutos antes del inicio y deja de funcionar al terminar el día siguiente. No recibe el rol ni las marcas del profesor. En el teléfono (y solo ahí) suma la asistencia: el ayudante marca presente a cada alumno al revisar su carnet, ve las marcas de los otros ayudantes de la sala y, al cumplirse la hora de término, confirma el conteo de certámenes. Se guarda por alumno en `asistencia` y `conteos`, solo con el código y dentro del horario del link.
 - **Catálogo de salas** (`catalogo-salas.html`): las 35 salas dibujadas, para revisar capacidades y opciones de uso.
 
@@ -33,7 +33,7 @@ Al publicar una evaluación, el profesor ve el **código**, el **link directo** 
 | `js/sesion.js` | Entrada, cambio de clave y salida. |
 | `js/nube.js`, `js/datos-nube.js`, `js/config.js` | Conexión con Supabase (solo la clave pública). |
 | `js/datos.js`, `js/datos-ficticios.js` | Modo de prueba sin conexión, con datos inventados. |
-| `js/xlsx.js`, `js/importar.js` | Lectura de los Excel y de listas pegadas; comparación con la lista ya cargada. El RUT se descarta antes de enviar. |
+| `js/xlsx.js`, `js/importar.js` | Lectura de .xlsx, .xls (Excel 97-2003), .csv y listas pegadas; comparación con la lista ya cargada. El rol se guarda sin dígito verificador (el dígito se usa para revisarlo); el RUT se descarta antes de enviar. |
 | `js/pdf-lista.js`, `js/excel-lista.js` | Lista del curso en PDF y Excel, por paralelo. |
 | `css/salas.css` | Colores, letras y medidas comunes. |
 | `css/acta.css` | Diseño «Acta», cargado al final de cada página. |

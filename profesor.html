@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Distribución de salas · Profesores</title>
 <link rel="icon" type="image/png" href="img/icono.png">
-<link rel="stylesheet" href="css/salas.css?v=11">
-<link rel="stylesheet" href="css/profesor.css?v=13">
+<link rel="stylesheet" href="css/salas.css?v=12">
+<link rel="stylesheet" href="css/profesor.css?v=14">
 <link rel="stylesheet" href="css/admin.css?v=4">
 <link rel="stylesheet" href="css/acta.css?v=7">
 </head>
@@ -56,10 +56,10 @@
         <span class="adm-sem" id="semCursos"></span>
       </div>
       <label class="soltar" id="soltar">
-        <input type="file" id="archivos" accept=".xlsx,.csv" multiple>
+        <input type="file" id="archivos" accept=".xlsx,.xls,.csv" multiple>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M12 18v-6M9 15l3-3 3 3"/></svg>
         <span><b>Elige los archivos</b> o arrástralos aquí</span>
-        <small>.xlsx o .csv · puedes elegir varios a la vez</small>
+        <small>.xlsx, .xls o .csv · puedes elegir varios a la vez</small>
       </label>
       <details class="pegar-lista">
         <summary>O pega la lista copiada desde Excel o desde una página</summary>
@@ -92,14 +92,14 @@
       <p class="intro">Desde un Excel con nombres y apellidos, o escribiendo un profesor por línea. El usuario y la clave inicial son la inicial del nombre, un punto y el primer apellido (por ejemplo <span class="mono">n.soto</span>). Al entrar por primera vez, cada profesor debe elegir su propia clave.</p>
       <div class="adm-dos">
         <label class="soltar chico" id="soltarProf">
-          <input type="file" id="archivoProf" accept=".xlsx,.csv">
+          <input type="file" id="archivoProf" accept=".xlsx,.xls,.csv">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M12 18v-6M9 15l3-3 3 3"/></svg>
           <span><b>Excel de profesores</b></span>
           <small>nombre y dos apellidos</small>
         </label>
         <div class="campo">
           <label for="textoProf">O escríbelos aquí</label>
-          <textarea id="textoProf" rows="4" placeholder="Nicolás Soto Gómez&#10;maría josé rojas pérez&#10;PÉREZ SOTO, JUAN"></textarea>
+          <textarea id="textoProf" rows="4" placeholder="Carolina Fuentealba Rivas&#10;maría josé rojas pérez&#10;PÉREZ SOTO, JUAN"></textarea>
           <button type="button" class="btn" id="btnLeerTexto">Revisar</button>
         </div>
       </div>
@@ -131,23 +131,32 @@
 </main>
 
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
-<footer class="firma">Diseñado y desarrollado por <span>Nicolás Soto Gómez</span></footer>
+
+<!-- Aviso que hay que aceptar (por ejemplo, cuando no todos los alumnos quedan separados) -->
+<dialog class="dlg" id="dlgAviso" aria-labelledby="dlgTit">
+  <form method="dialog">
+    <div class="dlg-cab"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2.2 18.6 17H1.4z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M10 7.6v4.6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="10" cy="14.6" r="1" fill="currentColor"/></svg><h2 id="dlgTit">Aviso</h2></div>
+    <div class="dlg-txt" id="dlgTxt"></div>
+    <div class="dlg-pie"><button class="btn prim" id="dlgOk" value="ok">Entendido</button></div>
+  </form>
+</dialog>
+<footer class="firma">Hecho por <span>Nicolás Soto</span></footer>
 
 <script src="js/salas-datos.js?v=3"></script>
-<script src="js/salas-motor.js?v=7"></script>
+<script src="js/salas-motor.js?v=9"></script>
 <script src="js/salas-vista.js?v=11"></script>
-<script src="js/sorteo.js?v=7"></script>
+<script src="js/sorteo.js?v=8"></script>
 <script src="js/datos-ficticios.js?v=2"></script>
-<script src="js/datos.js?v=7"></script>
+<script src="js/datos.js?v=8"></script>
 <script src="js/config.js?v=2"></script>
 <script src="js/nube.js?v=3"></script>
-<script src="js/datos-nube.js?v=4"></script>
+<script src="js/datos-nube.js?v=6"></script>
 <script src="js/sesion.js?v=4"></script>
-<script src="js/pdf-lista.js?v=4"></script>
+<script src="js/pdf-lista.js?v=5"></script>
 <script src="js/excel-lista.js?v=3"></script>
-<script src="js/xlsx.js?v=1"></script>
-<script src="js/importar.js?v=3"></script>
+<script src="js/xlsx.js?v=2"></script>
+<script src="js/importar.js?v=4"></script>
 <script src="js/admin.js?v=6"></script>
-<script src="js/profesor.js?v=17"></script>
+<script src="js/profesor.js?v=20"></script>
 </body>
 </html>
