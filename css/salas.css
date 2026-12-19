@@ -205,3 +205,8 @@ tbody tr { cursor: pointer; }
 .puerta { display: grid; place-items: center; border: 1.5px solid var(--ok); border-radius: var(--r1); background: var(--ok-bg); color: var(--ok);
   font-family: var(--f-num); font-size: 11px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; overflow: hidden; white-space: nowrap; }
 .puesto.nombre.movilidad { box-shadow: inset 0 0 0 2px var(--ok); }
+
+/* problemáticos: rojo oscuro (solo en las pantallas del profesor) */
+:root { --prob: #7d1414; --prob-bg: #f6e3e1; }
+.puesto.nombre.problematico { box-shadow: inset 0 0 0 2.5px var(--prob); }
+.leyenda i.lg-prob { box-shadow: inset 0 0 0 2.5px var(--prob); }

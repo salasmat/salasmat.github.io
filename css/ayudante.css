@@ -302,3 +302,7 @@ body.proyectando .asist { display: none; }
 body.tomando .asist { position: sticky; top: 0; z-index: 6; margin: 0; border-radius: 0; border-width: 0 0 1px; box-shadow: 0 6px 16px rgba(27, 26, 23, .08); }
 body.tomando .as-conf, body.tomando .as-contar { display: none; }
 body.tomando .lista-ay th { position: static; }
+
+/* firma en la portada */
+.portada { grid-template-rows: 1fr auto; }
+.portada > .firma { padding: 14px 16px 4px; }
