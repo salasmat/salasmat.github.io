@@ -7,7 +7,7 @@
 <link rel="icon" type="image/png" href="img/icono.png">
 <link rel="stylesheet" href="css/salas.css?v=12">
 <link rel="stylesheet" href="css/profesor.css?v=14">
-<link rel="stylesheet" href="css/admin.css?v=4">
+<link rel="stylesheet" href="css/admin.css?v=5">
 <link rel="stylesheet" href="css/acta.css?v=7">
 </head>
 <body>
@@ -42,6 +42,7 @@
   <nav class="pestanas adm-pest" id="admPest" role="tablist" aria-label="Secciones">
     <button type="button" role="tab" data-ver="cursos" aria-selected="true">Listas de curso</button>
     <button type="button" role="tab" data-ver="profes" aria-selected="false">Profesores</button>
+    <button type="button" role="tab" data-ver="prob" aria-selected="false">Problemáticos</button>
     <button type="button" role="tab" data-ver="semestre" aria-selected="false">Semestre</button>
   </nav>
 
@@ -112,6 +113,24 @@
     </div>
   </section>
 
+  <!-- Problemáticos -->
+  <section id="v-prob" class="adm-vista" hidden>
+    <div class="tarjeta adm-bloque">
+      <div class="adm-cab">
+        <div>
+          <h2>Problemáticos</h2>
+          <p class="intro">Alumnos que algún profesor marcó como problemáticos. La marca va con el rol, así que sigue al alumno en todos sus cursos y en los semestres siguientes. Si fue un error, quítala aquí: el alumno deja de aparecer en rojo en las distribuciones nuevas.</p>
+        </div>
+        <span class="adm-sem" id="nProb"></span>
+      </div>
+      <div class="campo prob-buscar" id="probBuscarCampo" hidden>
+        <label for="probBuscar">Buscar</label>
+        <input id="probBuscar" type="search" placeholder="Nombre, rol o profesor" autocomplete="off" spellcheck="false">
+      </div>
+      <div id="tablaProb"></div>
+    </div>
+  </section>
+
   <!-- Semestre -->
   <section id="v-semestre" class="adm-vista" hidden>
     <div class="tarjeta adm-bloque">
@@ -147,16 +166,16 @@
 <script src="js/salas-vista.js?v=11"></script>
 <script src="js/sorteo.js?v=8"></script>
 <script src="js/datos-ficticios.js?v=2"></script>
-<script src="js/datos.js?v=8"></script>
+<script src="js/datos.js?v=9"></script>
 <script src="js/config.js?v=2"></script>
 <script src="js/nube.js?v=3"></script>
-<script src="js/datos-nube.js?v=6"></script>
+<script src="js/datos-nube.js?v=7"></script>
 <script src="js/sesion.js?v=4"></script>
 <script src="js/pdf-lista.js?v=5"></script>
 <script src="js/excel-lista.js?v=3"></script>
 <script src="js/xlsx.js?v=2"></script>
 <script src="js/importar.js?v=4"></script>
-<script src="js/admin.js?v=6"></script>
+<script src="js/admin.js?v=7"></script>
 <script src="js/profesor.js?v=20"></script>
 </body>
 </html>
