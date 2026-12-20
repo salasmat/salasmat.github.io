@@ -113,3 +113,9 @@
 .ok-t { color: var(--ok); }
 .rev-nombres { columns: 2 260px; column-gap: 24px; font-size: 13.5px; padding: 4px 0 0 18px; }
 .rev-nombres li { break-inside: avoid; }
+
+/* Problemáticos */
+.prob-buscar { max-width: 340px; margin: 4px 0 14px; }
+.tabla-prob .ev-nom b { color: var(--prob); }
+.tabla-prob .ev-nom .usuario { display: flex; margin-top: 2px; font-size: 12.5px; }
+.tabla-prob td .usuario.mono { display: inline; font-size: 12.5px; }
