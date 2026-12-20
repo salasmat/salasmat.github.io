@@ -1,6 +1,6 @@
 /* =====================================================================
    Panel de administración (dentro de profesor.html, modo #admin):
-   listas de curso, cuentas de profesores y semestre. Las planillas se leen en el navegador; a la base solo
+   listas de curso, cuentas de profesores, problemáticos y semestre. Las planillas se leen en el navegador; a la base solo
    llegan nombre, apellidos, rol y paralelo.
    ===================================================================== */
 (function () {
@@ -26,6 +26,7 @@
     RES = await A.resumen();
     $('#semCursos').textContent = 'Semestre ' + RES.semestre;
     pintarCursos(); pintarProfes(); pintarRevision();
+    cargarProb();
     try { pintarSemestres(await A.semestres()); } catch (e) { $('#tablaSem').innerHTML = `<p class="mal-t">${esc(e.message)}</p>`; }
   }
 
@@ -359,6 +360,44 @@
       try { await A.activar(u, v); await recargar(); } catch (e) { toast(e.message); }
     });
   }
+
+  // =====================================================================
+  // Problemáticos (marcados por los profesores; la marca va con el rol)
+  // =====================================================================
+  let PROB = [];
+  const rolVisible = r => {
+    if (!r) return '';
+    const I = S.Importar, dv = I && I.digitoVerificador ? I.digitoVerificador(r) : '';
+    return dv ? r + '-' + dv : r;
+  };
+  async function cargarProb() {
+    try { PROB = (await A.problematicos()) || []; pintarProb(); }
+    catch (e) { $('#tablaProb').innerHTML = `<p class="mal-t">${esc(e.message)}</p>`; }
+  }
+  function pintarProb() {
+    const n = PROB.length;
+    $('#nProb').textContent = n ? n + (n === 1 ? ' alumno' : ' alumnos') : '';
+    $('#probBuscarCampo').hidden = n < 8;
+    const q = sinTilde($('#probBuscar').value).toLowerCase().trim();
+    const lista = q ? PROB.filter(p => sinTilde([p.nombre, p.rol, rolVisible(p.rol), p.por, p.usuario].join(' ')).toLowerCase().includes(q)) : PROB;
+    if (!n) { $('#tablaProb').innerHTML = '<div class="vacio"><p><b>No hay alumnos marcados como problemáticos.</b></p><p>Los profesores los marcan en el paso Alumnos de una evaluación.</p></div>'; return; }
+    if (!lista.length) { $('#tablaProb').innerHTML = `<div class="vacio"><p>Nadie coincide con «${esc($('#probBuscar').value.trim())}».</p></div>`; return; }
+    $('#tablaProb').innerHTML = `<table class="adm-tabla tabla-ev tabla-prob">
+      <thead><tr><th>Alumno</th><th>Rol</th><th>Marcado por</th><th>Fecha</th><th></th></tr></thead>
+      <tbody>${lista.map(p => `<tr><td class="ev-nom"><b>${esc(p.nombre)}</b>${p.cursos && p.cursos.length ? `<span class="usuario">${p.cursos.map(esc).join(' · ')}</span>` : ''}</td>
+        <td data-l="Rol" class="mono nw">${p.rol ? esc(rolVisible(p.rol)) : '<span class="usuario">sin rol</span>'}</td>
+        <td data-l="Marcado por">${esc(p.por)}${p.usuario ? ` <span class="usuario mono">${esc(p.usuario)}</span>` : ''}</td>
+        <td data-l="Fecha" class="nw">${fechaHora(p.fecha)}</td>
+        <td class="ev-acc"><div class="acc"><button class="btn" data-quitar-prob="${esc(p.clave)}">Quitar marca</button></div></td></tr>`).join('')}</tbody></table>`;
+    document.querySelectorAll('[data-quitar-prob]').forEach(b => b.onclick = async () => {
+      const p = PROB.find(x => x.clave === b.dataset.quitarProb); if (!p) return;
+      if (!confirm(`¿Quitar la marca de problemático a ${p.nombre}?\n\nLa puso ${p.por} el ${fechaHora(p.fecha)}. Deja de aparecer en rojo en las distribuciones nuevas; las ya publicadas no cambian.`)) return;
+      b.disabled = true;
+      try { await A.quitarProblematico(p.clave); toast(`Listo: ${p.nombre} ya no está marcado como problemático.`); await cargarProb(); }
+      catch (e) { b.disabled = false; toast(e.message); }
+    });
+  }
+  $('#probBuscar').addEventListener('input', pintarProb);
 
   // =====================================================================
   // Semestre

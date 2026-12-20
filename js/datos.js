@@ -119,7 +119,7 @@
     // Marca o desmarca a un alumno como problemático (para todos los cursos y semestres).
     async marcarProblematico(a, marcar) {
       const pr = leerProb(), k = S.claveAlumno(a);
-      if (marcar) pr[k] = { por: 'Profesor de prueba', fecha: new Date().toISOString() }; else delete pr[k];
+      if (marcar) pr[k] = { por: 'Profesor de prueba', fecha: new Date().toISOString(), nombre: a.nombre }; else delete pr[k];
       try { localStorage.setItem(CLAVE_PROB, JSON.stringify(pr)); } catch (e) { throw new Error('No se pudo guardar en este navegador.'); }
       return marcar ? pr[k] : null;
     },
@@ -229,6 +229,15 @@
         return [{ nombre: a.semestre, actual: true, cursos: Object.keys(a.cursos).length, alumnos: 0, evaluaciones: 0 }];
       },
       async eliminarSemestre() { throw new Error('En el modo de prueba hay un solo semestre.'); },
+      async problematicos() {
+        const pr = leerProb();
+        return Object.keys(pr).map(k => ({ clave: k, rol: k.startsWith('r:') ? k.slice(2) : null, nombre: pr[k].nombre || k.slice(2),
+          cursos: [], por: pr[k].por, usuario: null, fecha: pr[k].fecha })).sort((a, b) => String(b.fecha).localeCompare(String(a.fecha)));
+      },
+      async quitarProblematico(clave) {
+        const pr = leerProb(); delete pr[clave];
+        try { localStorage.setItem(CLAVE_PROB, JSON.stringify(pr)); } catch (e) { throw new Error('No se pudo guardar en este navegador.'); }
+      },
       async eliminarCuenta(usuario) {
         const a = leerAdmin(); a.profesores = a.profesores.filter(p => p.usuario !== usuario); escribirAdmin(a);
         return { evaluaciones: 0 };

@@ -83,7 +83,7 @@
     },
 
     async marcarProblematico(a, marcar) {
-      const r = await N.rpc('marcar_problematico', { p_clave: S.claveAlumno(a), p_marcar: !!marcar });
+      const r = await N.rpc('marcar_problematico', { p_clave: S.claveAlumno(a), p_marcar: !!marcar, p_nombre: a.nombre || null });
       return marcar ? (r || { por: (await this.perfil()).nombre, fecha: new Date().toISOString() }) : null;
     },
 
@@ -134,6 +134,8 @@
       semestres: () => N.rpc('admin_semestres'),
       eliminarSemestre: s => N.rpc('admin_eliminar_semestre', { p_semestre: s }),
       eliminarCuenta: u => N.rpc('admin_eliminar_cuenta', { p_usuario: u }),
+      problematicos: () => N.rpc('admin_problematicos'),
+      quitarProblematico: clave => N.rpc('admin_quitar_problematico', { p_clave: clave }),
       // Todos los alumnos del curso (también los dados de baja), para comparar con una lista nueva.
       alumnosCurso: (semestre, codigo) => N.leer('alumnos', 'select=id,nombre,apellidos,rol,paralelo,clave,activo&semestre=eq.' +
         encodeURIComponent(semestre) + '&curso=eq.' + encodeURIComponent(codigo)),
