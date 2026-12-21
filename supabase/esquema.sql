@@ -382,6 +382,9 @@ begin
     from jsonb_array_elements(p_alumnos) with ordinality as t(e, n)
     where coalesce(trim(t.e ->> 'nombre'), '') <> '' and coalesce(trim(t.e ->> 'paralelo'), '') <> '';
   if not exists (select 1 from pg_temp._nueva) then raise exception 'La lista no trae alumnos con nombre y paralelo'; end if;
+  if exists (select 1 from pg_temp._nueva where paralelo !~ '^[0-9A-Za-z]{1,6}$' or length(nombre) > 200 or nombre ~ '[<>@]') then
+    raise exception 'La lista trae un paralelo o un nombre que no es válido. Revísala y cárgala de nuevo.' using errcode = 'P0001';
+  end if;
 
   -- Sin id: el alumno con la misma clave (misma forma de reconocerlo que antes).
   update pg_temp._nueva n set id = a.id from public.alumnos a
