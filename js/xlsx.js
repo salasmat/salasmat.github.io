@@ -1,8 +1,12 @@
 /* =====================================================================
    Lector de planillas sin librerías externas.
    S.leerPlanilla(archivo) → [{ nombre, filas: [[texto, ...], ...] }]
-   Lee .xlsx (Excel 2007 en adelante) y .csv. Todo ocurre en el
-   navegador: el archivo no se sube a ninguna parte para leerlo.
+   Lee .xlsx (Excel 2007 en adelante), .xls (Excel 97-2003), .csv y tablas
+   HTML guardadas como .xls. Todo ocurre en el navegador: el archivo no se
+   sube a ninguna parte para leerlo. Las hojas ocultas se saltan; las filas
+   ocultas se leen, pero quedan anotadas en filas.ocultas (índices).
+   Si el archivo es un PDF, un .ods, está vacío o tiene contraseña, el error
+   lo dice con palabras simples.
    ===================================================================== */
 (function () {
   'use strict';
@@ -24,7 +28,7 @@
       if (u32(b, p) !== 0x02014b50) break;
       const metodo = u16(b, p + 10), tam = u32(b, p + 20), lnom = u16(b, p + 28), lext = u16(b, p + 30), lcom = u16(b, p + 32), local = u32(b, p + 42);
       const nombre = dec.decode(b.subarray(p + 46, p + 46 + lnom));
-      out.set(nombre, { metodo, tam, local });
+      out.set(nombre.replace(/\\/g, '/').toLowerCase(), { metodo, tam, local });
       p += 46 + lnom + lext + lcom;
     }
     return out;
@@ -66,12 +70,13 @@
   }
 
   function leerHoja(xml, compartidos) {
-    const filas = [];
+    const filas = [], ocultas = [];
     const reFila = /<row\b([^>]*)>([\s\S]*?)<\/row>|<row\b([^>]*)\/>/g;
     let mf, siguiente = 0;
     while ((mf = reFila.exec(xml))) {
       const r = atributo(mf[1] || mf[3] || '', 'r');
       const ifila = r ? +r - 1 : siguiente;
+      if (/^(1|true)$/.test(atributo(mf[1] || mf[3] || '', 'hidden') || '')) ocultas.push(ifila);
       siguiente = ifila + 1;
       const fila = [];
       const reCelda = /<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g;
@@ -94,15 +99,20 @@
       filas[ifila] = fila;
     }
     for (let i = 0; i < filas.length; i++) if (!filas[i]) filas[i] = [];
+    if (ocultas.length) filas.ocultas = ocultas;
     return filas;
   }
 
   async function leerXlsx(buf) {
     const b = new Uint8Array(buf);
     const ent = entradasZip(b);
-    const leer = async n => ent.has(n) ? leerEntrada(b, ent.get(n)) : null;
+    const leer = async n => { n = n.toLowerCase(); return ent.has(n) ? leerEntrada(b, ent.get(n)) : null; };
     const libro = await leer('xl/workbook.xml');
-    if (!libro) throw new Error('El archivo no es un Excel válido (.xlsx).');
+    if (!libro) {
+      if (ent.has('content.xml') || /opendocument/.test((await leer('mimetype')) || '')) throw new Error('Es un archivo de LibreOffice (.ods). Ábrelo y guárdalo como Excel (.xlsx), y cárgalo de nuevo.');
+      if (ent.has('word/document.xml')) throw new Error('Es un documento de Word, no una planilla. Descarga la lista en Excel.');
+      throw new Error('El archivo no es un Excel válido (.xlsx).');
+    }
     const rels = (await leer('xl/_rels/workbook.xml.rels')) || '';
     const destino = {};
     rels.replace(/<Relationship\b[^>]*>/g, tag => { destino[atributo(tag, 'Id')] = atributo(tag, 'Target'); return tag; });
@@ -110,8 +120,10 @@
     const compartidos = [];
     ss.replace(/<si\b[^>]*>([\s\S]*?)<\/si>|<si\s*\/>/g, (m, cuerpo) => { compartidos.push(cuerpo ? textoDe(cuerpo) : ''); return m; });
     const hojas = [];
-    const tags = libro.match(/<sheet\b[^>]*>/g) || [];
-    for (const tag of tags) {
+    const todas = libro.match(/<sheet\b[^>]*>/g) || [];
+    // Las hojas ocultas (cálculos, tablas de apoyo) no se leen, salvo que todas lo estén.
+    const visibles = todas.filter(tag => !/^(hidden|veryHidden)$/.test(atributo(tag, 'state') || ''));
+    for (const tag of (visibles.length ? visibles : todas)) {
       const nombre = atributo(tag, 'name') || 'Hoja';
       const rid = atributo(tag, 'r:id');
       let ruta = destino[rid] || '';
@@ -125,8 +137,10 @@
   // ---------- CSV ----------
   function leerCsv(texto) {
     texto = texto.replace(/^﻿/, '');
-    const primera = texto.split(/\r?\n/)[0] || '';
-    const sep = [';', '\t', ','].sort((a, b) => primera.split(b).length - primera.split(a).length)[0];
+    // Separador: el que aparece en más líneas de las primeras 30 (la primera puede ser un título).
+    const muestra = texto.split(/\r?\n/).filter(l => l.trim()).slice(0, 30).map(l => l.replace(/"[^"]*"/g, ''));
+    const puntaje = s => muestra.filter(l => l.includes(s)).length * 1000 + muestra.reduce((n, l) => n + l.split(s).length - 1, 0);
+    const sep = [';', '\t', ','].sort((a, b) => puntaje(b) - puntaje(a))[0];
     const filas = [];
     let fila = [], campo = '', comillas = false;
     for (let i = 0; i < texto.length; i++) {
@@ -194,13 +208,14 @@
     const b = new Uint8Array(buf);
     if (u32(b, 0) !== 0xE011CFD0) {
       // Muchos sistemas exportan «.xls» que en realidad es una página web o un texto.
-      const txt = new TextDecoder('utf-8').decode(b.subarray(0, 200000));
+      const txt = decodificar(b);
       if (/<table[\s>]/i.test(txt)) return leerTablaHtml(txt);
       return leerCsv(txt);
     }
     const flujo = archivoCompuesto(b);
+    if (flujo('EncryptedPackage')) throw new Error(CLAVE);
     const w = flujo('Workbook') || flujo('Book');
-    if (!w) throw new Error('El archivo .xls no trae un libro de Excel.');
+    if (!w) throw new Error('El archivo no trae un libro de Excel. Ábrelo en Excel, guárdalo como .xlsx y cárgalo de nuevo.');
     const dv = new DataView(w.buffer, w.byteOffset, w.byteLength);
     const f64 = i => dv.getFloat64(i, true);
     const latin = new TextDecoder('windows-1252');
@@ -208,6 +223,7 @@
     const regs = [];
     for (let p = 0; p + 4 <= w.length;) {
       const id = u16(w, p), len = u16(w, p + 2), datos = w.subarray(p + 4, p + 4 + len);
+      if (id === 0x2F) throw new Error(CLAVE);   // FILEPASS: libro con contraseña
       if (id === 0x3C && regs.length) regs[regs.length - 1].partes.push(datos);
       else regs.push({ id, pos: p, partes: [datos] });
       p += 4 + len;
@@ -246,7 +262,7 @@
     });
     const rk = (v) => { let n; if (v & 2) n = (v >> 2); else { const t = new DataView(new ArrayBuffer(8)); t.setUint32(4, v & 0xFFFFFFFC, true); n = t.getFloat64(0, true); } return v & 1 ? n / 100 : n; };
     const hojas = hojasDef.map(h => {
-      const filas = [];
+      const filas = [], ocultas = [];
       const poner = (f, c, v) => { while (filas.length <= f) filas.push([]); const fila = filas[f]; while (fila.length < c) fila.push(''); fila[c] = String(v == null ? '' : v).trim(); };
       let i = regs.findIndex(r => r.pos === h.pos);
       if (i < 0) return { nombre: h.nombre, filas };
@@ -254,7 +270,8 @@
       for (i++; i < regs.length && regs[i].id !== 0x0A; i++) {
         const r = regs[i], d = r.partes[0];
         const fila = () => u16(d, 0), col = () => u16(d, 2);
-        if (r.id === 0xFD) poner(fila(), col(), sst[u32(d, 6)]);
+        if (r.id === 0x208) { if (u16(d, 12) & 0x20) ocultas.push(fila()); }   // ROW con la marca de oculta
+        else if (r.id === 0xFD) poner(fila(), col(), sst[u32(d, 6)]);
         else if (r.id === 0x203) poner(fila(), col(), numeroATexto(new DataView(d.buffer, d.byteOffset, d.byteLength).getFloat64(6, true)));
         else if (r.id === 0x27E) poner(fila(), col(), numeroATexto(rk(u32(d, 6))));
         else if (r.id === 0xBD) { const c1 = col(), n = (d.length - 6) / 6; for (let j = 0; j < n; j++) poner(fila(), c1 + j, numeroATexto(rk(u32(d, 4 + j * 6 + 2)))); }
@@ -265,16 +282,27 @@
           else poner(fila(), col(), numeroATexto(new DataView(d.buffer, d.byteOffset, d.byteLength).getFloat64(6, true)));
         } else if (r.id === 0x207 && formula) { poner(formula.f, formula.c, lectorCadenas(r.partes).cadena(true)); formula = null; }
       }
+      if (ocultas.length) filas.ocultas = ocultas;
       return { nombre: h.nombre, filas, oculta: h.oculta };
     });
     const visibles = hojas.filter(h => !h.oculta);
     return (visibles.length ? visibles : hojas).map(h => ({ nombre: h.nombre, filas: h.filas }));
   }
 
+  // Texto en UTF-8 o, si no lo es, en Windows-1252 (CSV y HTML de sistemas antiguos).
+  function decodificar(b) {
+    try { return new TextDecoder('utf-8', { fatal: true }).decode(b); } catch (e) { return new TextDecoder('windows-1252').decode(b); }
+  }
+  const CLAVE = 'El archivo tiene contraseña. Ábrelo en Excel, quítale la contraseña (Archivo › Información › Proteger libro), guárdalo y cárgalo de nuevo.';
+
   // Tabla HTML (algunos sistemas la guardan con extensión .xls).
   function leerTablaHtml(html) {
     const doc = typeof DOMParser !== 'undefined' ? new DOMParser().parseFromString(html, 'text/html') : null;
-    if (!doc) return [{ nombre: 'Hoja', filas: [] }];
+    if (!doc) {   // fuera del navegador (pruebas): lectura simple de filas y celdas
+      const txt = s => desXml(s.replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
+      return (html.match(/<table[\s\S]*?<\/table>/gi) || []).map((t, i) => ({ nombre: 'Tabla ' + (i + 1),
+        filas: (t.match(/<tr[\s\S]*?<\/tr>/gi) || []).map(r => (r.match(/<t[dh][\s\S]*?<\/t[dh]>/gi) || []).map(txt)) }));
+    }
     return [...doc.querySelectorAll('table')].map((t, i) => ({
       nombre: 'Tabla ' + (i + 1),
       filas: [...t.rows].map(r => [...r.cells].flatMap(c => [c.textContent.replace(/\s+/g, ' ').trim()].concat(Array(Math.max(0, (c.colSpan || 1) - 1)).fill(''))))
@@ -287,13 +315,15 @@
   S.leerPlanilla = async function (archivo) {
     const nombre = String(archivo.name || '').toLowerCase();
     const buf = await archivo.arrayBuffer(), b = new Uint8Array(buf);
+    if (!b.length) throw new Error('El archivo está vacío.');
+    if (b[0] === 0x25 && b[1] === 0x50 && b[2] === 0x44 && b[3] === 0x46) throw new Error('Es un PDF. Descarga la lista en Excel (.xlsx o .xls) o copia la tabla y pégala.');
+    if (/\.(docx?|pptx?|jpe?g|png|zip|rar)$/.test(nombre) && u32(b, 0) !== 0x04034b50) throw new Error('Ese archivo no es una planilla. Carga la lista en Excel (.xlsx o .xls) o .csv.');
     // Se decide por el contenido, no por la extensión (hay .xls que son .xlsx y al revés).
     if (u32(b, 0) === 0xE011CFD0) return leerXls(buf);
     if (u32(b, 0) === 0x04034b50) return leerXlsx(buf);
     if (/\.xls$/.test(nombre)) return leerXls(buf);
     if (/\.(csv|txt)$/.test(nombre) || !/\.xlsx$/.test(nombre)) {
-      let txt;
-      try { txt = new TextDecoder('utf-8', { fatal: true }).decode(b); } catch (e) { txt = new TextDecoder('windows-1252').decode(b); }
+      const txt = decodificar(b);
       if (/<table[\s>]/i.test(txt)) return leerTablaHtml(txt);
       return leerCsv(txt);
     }

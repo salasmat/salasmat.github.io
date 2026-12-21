@@ -14,7 +14,7 @@
    S.Importar.nombrePropio(texto) → «juan PÉREZ» → «Juan Pérez».
 
    Lo que se reconoce:
-   · títulos en cualquier orden y en cualquier fila de las primeras 25;
+   · títulos en cualquier orden y en cualquier fila de las primeras 120;
      sin títulos, las columnas se deducen por su contenido;
    · «Nombre completo», «APELLIDOS, NOMBRES», «PÉREZ SOTO JUAN» o
      columnas separadas (nombres, paterno, materno);
@@ -29,12 +29,31 @@
      dígito nunca pasa por paralelo);
    · .xlsx, .xls (Excel 97-2003), .csv y tablas copiadas desde una página.
    Todo lo demás (correo, carrera, notas…) se ignora.
+
+   Filtros para que una planilla desordenada no meta basura:
+   · celdas sin caracteres invisibles ni espacios duros;
+   · una columna «Estado» o «Situación» deja fuera a retirados, bajas y eliminados;
+   · a los nombres se les quitan notas como «(R)», «[oyente]» o «*»; no entran
+     filas cuyo «nombre» tiene números, dos puntos, @ o una sola palabra
+     (firmas, «Profesor: …», «Observaciones», errores como #REF!);
+   · un RUT escrito en la columna del rol, o un rol en notación científica
+     («2,02467E+08», que ya perdió dígitos), no se guarda como rol;
+   · avisos si el archivo dice un curso y la planilla otro, si un mismo rol
+     viene con dos nombres o si hay alumnos en filas ocultas.
    ===================================================================== */
 (function () {
   'use strict';
   const S = (typeof window !== 'undefined' ? (window.Salas = window.Salas || {}) : (globalThis.Salas = globalThis.Salas || {}));
 
   const sinTilde = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '');
+  // Celda limpia: sin caracteres invisibles (de copiar desde la web) ni espacios duros.
+  const limpia = v => String(v == null ? '' : v).replace(/[\u200B-\u200D\u2060\uFEFF\u00AD]/g, '').replace(/[\s\u00A0]+/g, ' ').trim();
+  const limpiarFilas = filas => { const out = (filas || []).map(f => (f || []).map(limpia)); out.ocultas = (filas && filas.ocultas) || []; return out; };
+  // Nombre sin notas: «Pérez Soto, Juan (R)», «Ana Rojas [oyente]», «Pedro Muñoz*».
+  const sinNotas = s => String(s || '').replace(/[’‘`´]/g, "'").replace(/\s*[([{][^)\]}]*[)\]}]\s*/g, ' ').replace(/[*+†‡•·¹²³]+/g, ' ').replace(/\s+/g, ' ').replace(/^[\s,.-]+|[\s,-]+$/g, '').trim();
+  const nombreValido = s => /^[\p{L}\p{M}][\p{L}\p{M}' .,-]*$/u.test(s) && /\p{L}{2}/u.test(s);
+  // Estado de inscripción que significa «ya no está en el curso».
+  const RETIRADO = /(retir|baja|elimin|anulad|desinscri|renunci|abandon|suspendid|congelad|no inscrit|inactiv|desert)/i;
   const norm = s => sinTilde(s).toLowerCase().replace(/\s+/g, ' ').trim();
 
   // ---------- curso ----------
@@ -90,6 +109,7 @@
     const d = soloDigitos(t);
     if (dvCol != null && String(dvCol).trim() !== '') return { rol: d.replace(/K$/, ''), dv: String(dvCol).trim().toUpperCase() };
     if (/^(19|20)\d{8}$/.test(d) || /^(19|20)\d{7}K$/.test(d)) return { rol: d.slice(0, -1), dv: d.slice(-1) };   // 10 caracteres: trae el dígito pegado
+    if (/^\d{9}K$/.test(d)) return { rol: d.slice(0, -1), dv: 'K' };
     return { rol: d, dv: '' };
   }
   // Dígito verificador (módulo 11, el mismo del RUT).
@@ -106,6 +126,7 @@
     if (!t) return '';
     let m = /^(?:p(?:ar(?:alelo)?)?\.?\s*|sec(?:c(?:ion)?)?\.?\s*|grupo\s*)?(\d{1,3})(?:[.,]0+)?$/i.exec(t);
     if (!m) m = /(?:^|[^a-z0-9])(?:p|par|paralelo|sec|seccion)\.?\s*[-:]?\s*(\d{1,3})$/i.exec(t);
+    if (!m) m = /^(\d{3})(?=\s*[-(/,]|\s+[a-z])/i.exec(t) || /(?:^|[^a-z0-9])(?:paralelo|par|p|seccion|sec)\.?\s*[-:]?\s*(\d{3})(?!\d)/i.exec(t);
     if (!m) return '';
     const p = String(+m[1]);
     return estricto && !/^\d{3}$/.test(p) ? '' : p;   // sin título, solo números de tres cifras (100, 101…): nunca un dígito suelto
@@ -209,6 +230,7 @@
     ['rol', /(^|\s)(rol( usm)?|n\.?\s*(°|º|o)?\s*rol|rol estudiante|rol alumno)(\s|$)/],
     ['rut', /(^|\s)(rut|run|r\.u\.t\.?|r\.u\.n\.?)(\s|$)/],
     ['dv', /^(dv|d\.\s*v\.?|d\.?v\.?|digito( verificador)?|dig\.?\s*verif\w*\.?|verificador)$/],
+    ['estado', /^(estado|situacion|condicion)( (de )?(la )?(inscripcion|alumno|estudiante|academica|matricula|del alumno|del estudiante))?$/],
     ['paralelo', /(paralelo|seccion|^par\.?$|^sec\.?$|^grupo$)/],
     ['curso', /^(sigla|asignatura|curso|ramo|cod(igo)?\.?\s*(de\s*)?(la\s*)?(asignatura|curso|ramo)|sigla\s*(de\s*)?(la\s*)?asignatura)$/],
     ['otro', /(^n\.?\s*(°|º|o)?$|^#$|^nro|^numero$|correo|mail|carrera|plan|sede|campus|telefono|celular|estado|nota|ingreso|semestre|nombre (del )?(curso|ramo|asignatura)|profesor|horario|sala|jornada|genero|sexo|fecha|edad)/]
@@ -221,8 +243,13 @@
     return null;
   }
 
+  // ¿Es una fila de títulos repetida (por ejemplo, al cambiar de página)? Se exige que al
+  // menos dos celdas sean títulos: un alumno que se apellida Salas, Carrera o Plana, o que se
+  // llama Rut, no es un título.
+  const esFilaTitulos = f => (f || []).filter(c => c && tituloDe(c)).length >= 2;
+
   function buscarTitulos(filas) {
-    for (let i = 0; i < Math.min(filas.length, 25); i++) {
+    for (let i = 0; i < Math.min(filas.length, 120); i++) {   // hay planillas con una portada larga antes de la tabla
       const mapa = {};
       let reconocidos = 0;
       const titulados = new Set();
@@ -289,6 +316,8 @@
   // ---------- una hoja ----------
   // ctx: { archivo, hoja } → alumnos con su curso (de la fila) o sin él.
   function leerHoja(filas, ctx) {
+    filas = limpiarFilas(filas);
+    const ocultas = new Set(filas.ocultas);
     const avisos = [], ignoradas = [];
     const t = buscarTitulos(filas);
     let mapa, desde;
@@ -303,6 +332,16 @@
         if (vals.length && vals.every(v => /^[\dkK]$/.test(v))) mapa.dv = mapa.rol + 1;
       }
     } else { mapa = deducirColumnas(filas); desde = 0; }
+    // Una columna titulada «Rol» que en realidad trae RUT sin guion (el último dígito calza
+    // como verificador de los demás en casi todas las filas, cosa que con roles pasa 1 de cada 11 veces).
+    let rutComoRol = false;
+    if (mapa.rol != null && mapa.dv == null) {
+      const vals = filas.slice(desde).map(f => String((f || [])[mapa.rol] || '')).filter(v => /^\d{8,9}$/.test(v));
+      if (vals.length >= 3 && vals.filter(v => digitoVerificador(v.slice(0, -1)) === v.slice(-1)).length > vals.length * 0.8) {
+        if (mapa.rut == null) mapa.rut = mapa.rol;
+        delete mapa.rol; rutComoRol = true;
+      }
+    }
 
     // Curso y paralelo de la hoja: títulos sobre la tabla, nombre de la hoja.
     const cabecera = filas.slice(0, t ? t.fila : 0).map(f => (f || []).join(' ')).join(' ');
@@ -312,15 +351,18 @@
     if (!paraleloFijo) { const r = cursoYResto(ctx.archivo || ''); paraleloFijo = r ? paraleloDeTitulo(r.resto.replace(/^[\s_-]+/, '')) : paraleloDeTitulo(ctx.archivo); }
 
     // Nombre completo: ¿vienen primero los apellidos?
-    const colNombre = mapa.completo != null ? filas.slice(desde).map(f => String((f || [])[mapa.completo] || '').trim()) : [];
+    const colNombre = mapa.completo != null ? filas.slice(desde).map(f => sinNotas((f || [])[mapa.completo])) : [];
     const alRevés = mapa.completo != null && apellidosPrimero(colNombre);
 
     const alumnos = [];
-    let ajustados = 0, ruts = 0, sinPar = 0, dvMal = 0, sinRol = 0, parRaro = 0;
+    let ajustados = 0, ruts = 0, sinPar = 0, dvMal = 0, sinRol = 0, parRaro = 0, retirados = 0, notas = 0, cientifica = 0, rolRaro = 0, enOcultas = 0;
+    const NOMBRE_COLS = ['completo', 'nombres', 'apellidos', 'paterno', 'materno'];
     for (let i = desde; i < filas.length; i++) {
       const f = filas[i] || [];
-      const c = k => (mapa[k] != null ? String(f[mapa[k]] || '').trim() : '');
+      const crudoDe = k => (mapa[k] != null ? String(f[mapa[k]] || '').trim() : '');
+      const c = k => (NOMBRE_COLS.includes(k) ? sinNotas(crudoDe(k)) : crudoDe(k));
       if (!f.some(Boolean)) continue;
+      const ign = motivo => ignoradas.push({ fila: i + 1, hoja: ctx.hoja, motivo });
       let nombres = '', apellidos = [];
       if (mapa.completo != null) ({ nombres, apellidos } = separarNombre(c('completo'), alRevés));
       else {
@@ -328,10 +370,15 @@
         apellidos = mapa.apellidos != null ? palabras(c('apellidos')) : [c('paterno'), c('materno')].filter(Boolean);
       }
       const crudo = [nombres].concat(apellidos).join(' ').trim();
+      const celdasCrudas = (mapa.completo != null ? crudoDe('completo') : [crudoDe('nombres'), crudoDe('apellidos'), crudoDe('paterno')].join(' ')).trim();
       const celdas = (mapa.completo != null ? c('completo') : [c('nombres'), c('apellidos'), c('paterno')].join(' ')).trim();
-      if (!crudo) { if (f.filter(Boolean).length > 1) ignoradas.push({ fila: i + 1, hoja: ctx.hoja, motivo: 'sin nombre' }); continue; }
-      if (tituloDe(celdas) || /^(total|subtotal|cantidad|inscritos|resumen|n[°º]? de alumnos)/i.test(norm(celdas))) { ignoradas.push({ fila: i + 1, hoja: ctx.hoja, motivo: 'fila de títulos o totales' }); continue; }
-      if (!/\p{L}{2}/u.test(crudo) || /@|\d/.test(crudo)) { ignoradas.push({ fila: i + 1, hoja: ctx.hoja, motivo: 'el nombre no parece un nombre' }); continue; }
+      if (!crudo) { if (f.filter(Boolean).length > 1) ign(celdasCrudas ? 'el nombre no parece un nombre' : 'sin nombre'); continue; }
+      if (esFilaTitulos(f) || /^(total|subtotal|cantidad|inscritos|resumen|n[°º]? de alumnos)\b/i.test(norm(celdas))) { ign('fila de títulos o totales'); continue; }
+      if (!nombreValido(crudo) || /[@\d:_#=]/.test(celdasCrudas.replace(/\s*[([{][^)\]}]*[)\]}]/g, ''))) { ign('el nombre no parece un nombre'); continue; }
+      if (crudo.split(/\s+/).length < 2) { ign('el nombre tiene una sola palabra'); continue; }
+      if (mapa.estado != null && RETIRADO.test(c('estado'))) { ign('retirado (' + c('estado') + ')'); retirados++; continue; }
+      if (NOMBRE_COLS.some(k => mapa[k] != null && /\p{L}/u.test(crudoDe(k)) && c(k) !== crudoDe(k).replace(/\s+/g, ' '))) notas++;
+      if (ocultas.has(i)) enOcultas++;
       const n2 = nombrePropio(nombres), a2 = apellidos.map(a => nombrePropio(a, true));
       if (n2 !== nombres || a2.join() !== apellidos.join()) ajustados++;
       nombres = n2; apellidos = a2;
@@ -349,10 +396,17 @@
       let rol = '';
       const vr = c('rol');
       if (vr) {
-        if (tipoId(vr) === 'rut' && mapa.dv == null && !/^(19|20)/.test(soloDigitos(vr))) ruts++;
+        const d = soloDigitos(vr);
+        if (/^\d[.,]\d+e\+?\d+$/i.test(vr)) cientifica++;   // «2,02467E+08»: ya perdió dígitos
+        else if (tipoId(vr) === 'rut' && mapa.dv == null && !/^(19|20)/.test(d)) ruts++;
+        else if (mapa.dv == null && !/-/.test(vr) && !/^(19|20)\d{7}/.test(d) && /^\d{7,8}[\dK]$/.test(d) && digitoVerificador(d.slice(0, -1)) === d.slice(-1)) ruts++;   // RUT sin puntos ni guion
         else {
           const r = rolDe(vr, mapa.dv != null ? c('dv') : null);
-          if (r.rol.length >= 7) { rol = r.rol; if (r.dv && digitoVerificador(r.rol) !== r.dv) dvMal++; }
+          if (r.rol.length >= 7) {
+            rol = r.rol;
+            if (r.dv && digitoVerificador(r.rol) !== r.dv) dvMal++;
+            if (!/^(19|20)\d{7}$/.test(rol)) rolRaro++;
+          }
         }
       }
       if (mapa.rol != null && !rol) sinRol++;
@@ -363,7 +417,13 @@
 
     if (ajustados) avisos.push(ajustados === 1 ? 'Un nombre venía en MAYÚSCULAS o minúsculas: se escribió con mayúscula inicial.' : `${ajustados} nombres venían en MAYÚSCULAS o minúsculas: se escribieron con mayúscula inicial.`);
     if (alRevés) avisos.push('Los nombres venían con los apellidos primero: se ordenaron como «Nombres Apellidos».');
-    if (mapa.rut != null || ruts) avisos.push('La lista trae RUT: se reconoció y no se guarda.');
+    if (retirados) avisos.push(`${retirados === 1 ? 'Un alumno figura' : retirados + ' alumnos figuran'} como retirado o dado de baja en la columna Estado: no se carga${retirados === 1 ? '' : 'n'}.`);
+    if (rutComoRol) avisos.push('La columna «Rol» trae RUT (el último dígito es su verificador): no se guarda como rol.');
+    else if (mapa.rut != null || ruts) avisos.push('La lista trae RUT: se reconoció y no se guarda.');
+    if (cientifica) avisos.push(`${cientifica === 1 ? 'Un rol viene' : cientifica + ' roles vienen'} en notación científica (como 2,02467E+08), que ya perdió dígitos: no se guarda${cientifica === 1 ? '' : 'n'}. Abre la planilla original o da a la columna formato de número sin decimales.`);
+    if (rolRaro) avisos.push(`${rolRaro === 1 ? 'Un rol no tiene' : rolRaro + ' roles no tienen'} la forma de un rol USM (9 dígitos que empiezan con el año de ingreso): revísalo.`);
+    if (notas) avisos.push(`Se quitaron notas o marcas de ${notas === 1 ? 'un nombre' : notas + ' nombres'} («(R)», «*», «[…]»).`);
+    if (enOcultas) avisos.push(`${enOcultas === 1 ? 'Un alumno está' : enOcultas + ' alumnos están'} en filas ocultas del Excel y se carg${enOcultas === 1 ? 'ó' : 'aron'} igual. Si l${enOcultas === 1 ? 'o' : 'os'} ocultaste para sacarl${enOcultas === 1 ? 'o' : 'os'} de la lista, bórral${enOcultas === 1 ? 'o' : 'os'} del archivo.`);
     if (paraleloFijo && mapa.paralelo == null && !alumnos.some(a => a.paralelo !== paraleloFijo)) avisos.push(`Sin columna de paralelo: se tomó el ${paraleloFijo} del título, de la hoja o del nombre del archivo.`);
     if (mapa.dv != null) avisos.push('El dígito verificador venía en otra columna: se usó para revisar cada rol y no se guarda.');
     if (dvMal) avisos.push(`Revisa ${dvMal === 1 ? 'un rol' : dvMal + ' roles'}: no ${dvMal === 1 ? 'coincide' : 'coinciden'} con su dígito verificador. Puede ser un error de la planilla.`);
@@ -375,10 +435,10 @@
       if (jn >= 0) {
         const nums = filas.slice(desde).map(f => String((f || [])[jn] || '').trim()).filter(v => /^\d+$/.test(v)).map(Number);
         const max = nums.length ? Math.max(...nums) : 0;
-        if (max && max !== alumnos.length) avisos.push(`La planilla numera ${max} alumnos y se leyeron ${alumnos.length}: revisa las filas que no se tomaron.`);
+        if (max && max !== alumnos.length + retirados) avisos.push(`La planilla numera ${max} alumnos y se leyeron ${alumnos.length + retirados}${retirados ? ' (contando los retirados)' : ''}: revisa las filas que no se tomaron.`);
       }
     }
-    const nombresCol = { completo: 'nombre completo', nombres: 'nombres', paterno: 'apellido paterno', materno: 'apellido materno', apellidos: 'apellidos', rol: 'rol', dv: 'dígito verificador (no se guarda)', rut: 'RUT (se descarta)', paralelo: 'paralelo', curso: 'curso' };
+    const nombresCol = { completo: 'nombre completo', nombres: 'nombres', paterno: 'apellido paterno', materno: 'apellido materno', apellidos: 'apellidos', rol: 'rol', dv: 'dígito verificador (no se guarda)', rut: 'RUT (se descarta)', paralelo: 'paralelo', curso: 'curso', estado: 'estado' };
     const columnas = Object.keys(nombresCol).filter(k => mapa[k] != null).map(k => nombresCol[k] + ' (col. ' + String.fromCharCode(65 + mapa[k]) + ')').join(' · ');
     return { alumnos, avisos, ignoradas, columnas, cursoHoja, origen, tieneRol: mapa.rol != null, sinPar };
   }
@@ -390,6 +450,7 @@
       let clave = a.rol ? 'r:' + rolDe(a.rol).rol : 'n:' + norm(a.nombre);
       if (vistos.has(clave)) {
         const prev = vistos.get(clave);
+        if (a.rol && claveNombre(prev.nombre) !== claveNombre(a.nombre)) lista.avisos.push(`El rol ${rolDe(a.rol).rol} viene con dos nombres distintos (${prev.nombre} y ${a.nombre}): se dejó el primero. Revisa la planilla.`);
         if (a.rol || prev.paralelo === a.paralelo || !a.paralelo) {
           lista.ignoradas.push({ fila: a.fila, hoja: a.hoja, motivo: `repetido (${prev.hoja && prev.hoja !== a.hoja ? 'hoja ' + prev.hoja + ', ' : ''}fila ${prev.fila})` });
           return;
@@ -425,6 +486,8 @@
       try { r = leerHoja(h.filas || [], { archivo, hoja: hojas.length > 1 ? h.nombre : '' }); } catch (e) { return; }
       if (!r.alumnos.length) return;
       leidas++;
+      if (r.cursoHoja && cursoArchivo && r.cursoHoja !== cursoArchivo && !r.alumnos.some(a => a.curso))
+        r.avisos.unshift(`El nombre del archivo dice ${cursoArchivo}, pero la planilla dice ${r.cursoHoja}: se usó ${r.cursoHoja}.`);
       const cursoH = r.cursoHoja || cursoArchivo || '';
       const origenH = r.cursoHoja ? r.origen : cursoArchivo ? 'archivo' : null;
       r.alumnos.forEach(a => {
@@ -531,6 +594,7 @@
     return { nombres: nombrePropio(nombres), apellidos: apellidos.filter(Boolean).map(a => nombrePropio(a, true)) };
   }
   function personasDeFilas(filas) {
+    filas = limpiarFilas(filas);
     const t = buscarTitulos(filas);
     const mapa = t ? t.mapa : deducirColumnas(filas);
     const desde = t ? t.fila + 1 : 0;
@@ -544,7 +608,7 @@
       if (mapa.completo != null) ({ nombres, apellidos } = separarNombre(c('completo').replace(TRATAMIENTO, '').replace(TRATAMIENTO, ''), alRevés));
       else { nombres = c('nombres'); apellidos = mapa.apellidos != null ? palabras(c('apellidos')) : [c('paterno'), c('materno')]; }
       const txt = [nombres].concat(apellidos).join(' ').trim();
-      if (!txt || !/\p{L}{2}/u.test(txt) || /@|\d/.test(txt) || tituloDe(txt)) continue;
+      if (!txt || !/\p{L}{2}/u.test(txt) || /@|\d/.test(txt) || esFilaTitulos(f) || txt.split(/\s+/).length < 2) continue;
       const p = persona(nombres, apellidos);
       const k = claveNombre(p.nombres + ' ' + p.apellidos.join(' '));
       if (vistos.has(k)) continue;

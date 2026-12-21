@@ -349,9 +349,9 @@
     $('#cursos').innerHTML = CURSOS.filter(c => !q || S.normalizar(c.codigo).includes(q)).map(c => {
       const sel = EV.cursos[c.codigo] || [];
       const n = c.paralelos.filter(p => sel.includes(p.paralelo)).reduce((a, p) => a + p.n, 0);
-      return `<div class="curso${sel.length ? ' sel' : ''}"><div class="cab"><b>${c.codigo}</b><span>${sel.length ? n + ' de ' : ''}${c.total} alumnos</span></div>
-        <div class="chips-par"><button type="button" class="todo" data-curso="${c.codigo}" data-par="*" aria-pressed="${sel.length === c.paralelos.length}">Todo el curso</button>
-        ${c.paralelos.map(p => `<button type="button" data-curso="${c.codigo}" data-par="${p.paralelo}" aria-pressed="${sel.includes(p.paralelo)}">${p.paralelo} · ${p.n}</button>`).join('')}</div></div>`;
+      return `<div class="curso${sel.length ? ' sel' : ''}"><div class="cab"><b>${esc(c.codigo)}</b><span>${sel.length ? n + ' de ' : ''}${c.total} alumnos</span></div>
+        <div class="chips-par"><button type="button" class="todo" data-curso="${esc(c.codigo)}" data-par="*" aria-pressed="${sel.length === c.paralelos.length}">Todo el curso</button>
+        ${c.paralelos.map(p => `<button type="button" data-curso="${esc(c.codigo)}" data-par="${esc(p.paralelo)}" aria-pressed="${sel.includes(p.paralelo)}">${esc(p.paralelo)} · ${p.n}</button>`).join('')}</div></div>`;
     }).join('') || '<p class="usuario">Ningún curso coincide con la búsqueda.</p>';
     const cap = capTotal(), n = nARendir();
     $('#barraCur').innerHTML = `Alumnos elegidos: <b>${n}</b>${nCursos() ? ` de ${nCursos()} curso${nCursos() > 1 ? 's' : ''}` : ''}` +
