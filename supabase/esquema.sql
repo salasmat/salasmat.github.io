@@ -494,8 +494,7 @@ begin
     into v_por
   from public.alumnos al
   where al.activo and al.id::text in (
-    select kv.value from jsonb_array_elements(e.datos -> 'resultado' -> 'salas') as t(s), jsonb_each_text(t.s -> 'asignacion') as kv(key, value)
-    union select jsonb_array_elements_text(coalesce(e.datos -> 'excluidos', '[]'::jsonb)));
+    select kv.value from jsonb_array_elements(e.datos -> 'resultado' -> 'salas') as t(s), jsonb_each_text(t.s -> 'asignacion') as kv(key, value));
 
   return jsonb_build_object(
     'codigo', e.codigo, 'nombre', e.nombre, 'fecha', e.fecha,
@@ -510,8 +509,8 @@ begin
                     from jsonb_each_text(s -> 'asignacion') p where v_por ? p.value))
         order by i), '[]'::jsonb)
       from jsonb_array_elements(e.datos -> 'resultado' -> 'salas') with ordinality as t(s, i)),
-    'aparte', (select coalesce(jsonb_agg(v_por -> x), '[]'::jsonb)
-      from jsonb_array_elements_text(coalesce(e.datos -> 'excluidos', '[]'::jsonb)) as y(x) where v_por ? x));
+    -- Quienes rinden aparte (inclusión) no se entregan. La lista va vacía para las páginas abiertas con la versión anterior.
+    'aparte', '[]'::jsonb);
 end; $$;
 
 
