@@ -10,14 +10,20 @@
      curso      vecinos del mismo curso (útil con dos cursos en una sala)
      apellido   vecinos con un apellido en común (posibles hermanos o primos)
      historial  vecinos que ya se sentaron juntos en un sorteo anterior
-     problematico  alumnos que algún profesor marcó como problemáticos: cerca de
-                la pizarra, lo más lejos posible entre sí y repartidos entre las salas
-     movilidad  alumnos con movilidad reducida: lo más cerca posible de la
-                puerta (si la sala no la tiene indicada, primera fila, en la orilla)
+
+   Antes del sorteo se apartan los puestos de quienes tienen un lugar definido:
+     movilidad  alumnos con movilidad reducida: siempre en la primera fila, en la
+                silla más cercana a la puerta (si no está indicada, en la orilla)
+     problematico  alumnos que suelen copiar: donde más rápido se les ve y se llega
+                a ellos. Primero las sillas que dan al pasillo en las primeras 4 filas,
+                desde la pizarra; después las demás de las filas 1 y 2. Se reparten
+                entre las salas y se evita con más fuerza que queden cerca de alguien
+                de su paralelo o con su mismo apellido.
 
    «Vecino» = el puesto ocupado más cercano en la misma fila, sin pasillo
-   de por medio (peso 1; 1,5 si la silla es contigua), el de adelante o
-   atrás (0,6) y la diagonal (0,35).
+   de por medio (peso 1; 1,5 si la silla es contigua; 0,5 si hay dos sillas
+   vacías entre medio), el de adelante o atrás (0,6) y la diagonal (0,35 a una
+   silla; 0,2 a dos).
    Si no alcanzan los puestos separados, se suman sillas extra (las que el
    patrón dejaba libres) desde la primera fila de cada sala: los alumnos que
    quedan pegados se sientan adelante.
@@ -76,7 +82,7 @@
         if (pasillo && a.si !== b.si) continue;
         // Pegados (silla contigua, sin espacio entre medio) pesan más que separados por una silla.
         const dx = Math.abs(g.pos[a.id].x - g.pos[b.id].x);
-        if (dx <= 2.4) aristas.push([a.id, b.id, dx <= 1.2 ? 1.5 : 1]);
+        if (dx <= 3.5) aristas.push([a.id, b.id, dx <= 1.2 ? 1.5 : dx <= 2.4 ? 1 : 0.5]);
       }
     });
     // Adelante, atrás y diagonal: en la siguiente fila ocupada.
@@ -88,6 +94,7 @@
         const dx = Math.abs(g.pos[a.id].x - g.pos[b.id].x);
         if (dx <= 0.6) aristas.push([a.id, b.id, 0.6]);
         else if (dx <= 1.35) aristas.push([a.id, b.id, 0.35]);
+        else if (dx <= 2.4) aristas.push([a.id, b.id, 0.2]);
       });
     });
     return { aristas, rango };
@@ -141,10 +148,11 @@
         }
       });
     } else {
-      // Los problemáticos se reparten parejo en la secuencia: así cada sala recibe su parte.
-      const pr = barajar(alumnos.filter(prob), r), resto = intercalar(alumnos.filter(a => !prob(a)), r);
-      const seq = resto.slice();
-      pr.forEach((a, i) => seq.splice(Math.min(seq.length, Math.round((i + 0.5) * (resto.length + pr.length) / pr.length - 0.5)), 0, a));
+      // Quienes tienen un lugar definido se reparten parejo en la secuencia: así cada sala recibe su parte.
+      const seq = intercalar(alumnos.filter(a => !prob(a) && !a.movilidad), r);
+      const insertar = l => { const total = seq.length + l.length; barajar(l, r).forEach((a, i) => seq.splice(Math.min(seq.length, Math.round((i + 0.5) * total / l.length - 0.5)), 0, a)); };
+      insertar(alumnos.filter(a => a.movilidad));
+      insertar(alumnos.filter(a => prob(a) && !a.movilidad));
       const cuotas = cfg.llenarSalas === 'orden' ? cuotasEnOrden(caps, seq.length) : cuotasProporcionales(caps, seq.length);
       let p = 0;
       cuotas.forEach((q, i) => { porSala[i] = seq.slice(p, p + q); p += q; });
@@ -174,62 +182,93 @@
     }
     if (R.apellido && A._ap.some(x => B._ap.includes(x))) c += R.apellido;
     if (R.historial && hist.has(clavePar(A.id, B.id))) c += R.historial;
-    if (R.problematico && prob(A) && prob(B)) c += R.problematico * 4;
-    return c;
+    // Junto a quien suele copiar pesa más que haya alguien conocido.
+    return prob(A) || prob(B) ? c * 2 : c;
+  }
+
+  // Puestos para movilidad reducida: primera fila, los más cercanos a la puerta. Si en la primera
+  // fila no quedan puestos separados se usa otra silla de esa fila (nunca las bloqueadas a mano).
+  function puestosMovilidad(m, ev, g, puerta, k) {
+    const d = a => S.distPuerta(g, a.id, puerta);
+    const junto = a => (ev.porId[a.id].disponible ? 0 : 1);
+    return m.asientos.filter(a => ev.porId[a.id].disponible || (a.fila === 1 && ev.porId[a.id].motivo !== 'manual'))
+      .sort((x, y) => x.fila - y.fila || junto(x) - junto(y) || d(x) - d(y)).slice(0, k).map(a => a.id);
+  }
+
+  // Orden de los puestos para quienes suelen copiar, del más visible al menos (menor = mejor):
+  //   hasta 4      silla que da al pasillo, filas 1 a 4
+  //   10 y 11      las demás sillas de las filas 1 y 2
+  //   20 o más     el resto, desde la pizarra
+  const FILAS_PASILLO = 4;
+  function notaVigilancia(m, ev, pid) {
+    const a = m.porId[pid], p = S.alPasillo(m).get(pid);
+    // Da al pasillo: es la silla del pasillo o la siguiente, si la del pasillo no se usa.
+    const da = p.d <= 1 && !p.entre.some(id => ev.porId[id].disponible);
+    if (da && a.fila <= FILAS_PASILLO) return a.fila - 1;
+    if (a.fila <= 2) return 9 + a.fila + 0.01 * Math.min(p.d, 9);
+    return 20 + a.fila + (da ? 0 : 0.5) + 0.01 * Math.min(p.d, 9);
+  }
+  // Si hay otro igual de cerca de la pizarra, se prefiere el que no queda detrás de otro problemático (uno taparía al otro).
+  const tapado = (m, g, pid, otros) => otros.some(q => Math.abs(m.porId[q].fila - m.porId[pid].fila) === 1 && Math.abs(g.pos[q].x - g.pos[pid].x) < 0.6);
+  function puestosVigilados(m, ev, g, ocupados, k, r) {
+    const cand = barajar(m.asientos.filter(a => ev.porId[a.id].disponible && !ocupados.has(a.id)).map(a => a.id), r), out = [];
+    while (out.length < k && cand.length) {
+      let mejor = 0, nota = Infinity;
+      cand.forEach((pid, i) => { const v = notaVigilancia(m, ev, pid) + (tapado(m, g, pid, out) ? 0.5 : 0); if (v < nota) { nota = v; mejor = i; } });
+      out.push(cand.splice(mejor, 1)[0]);
+    }
+    return out;
   }
 
   function sentar(sala, alumnos, R, hist, r) {
     const m = sala.m;
     const puestos = S.llenar(m, sala.ev, alumnos.length, sala.llenado || 'adelante');
     const n = puestos.length;
-    // Con alumnos de movilidad reducida, los puestos más cercanos a la puerta entran siempre en juego
+    const g = S.geometria(m);
+    // Primero, los puestos de quienes tienen un lugar definido. Entran siempre en juego
     // (reemplazan a los últimos del orden de llenado).
-    const nMov = alumnos.filter(a => a.movilidad).length;
-    const geo = nMov && n ? S.geometria(m) : null;
-    if (geo) {
-      const d = id => S.distPuerta(geo, id, sala.puerta);
-      const cerca = m.asientos.filter(a => sala.ev.porId[a.id].disponible).map(a => a.id).sort((x, y) => d(x) - d(y)).slice(0, Math.min(nMov, n));
-      const usados = new Set(puestos), fijos = new Set(cerca);
-      let k = n - 1;
-      cerca.forEach(id => {
-        if (usados.has(id)) return;
-        while (k >= 0 && fijos.has(puestos[k])) k--;
-        if (k < 0) return;
-        usados.delete(puestos[k]); puestos[k] = id; usados.add(id); k--;
-      });
+    const mov = alumnos.slice(0, n).filter(a => a.movilidad), pr = alumnos.slice(0, n).filter(a => prob(a) && !a.movilidad);
+    const pMov = puestosMovilidad(m, sala.ev, g, sala.puerta, mov.length);
+    const pPr = puestosVigilados(m, sala.ev, g, new Set(pMov), pr.length, r);
+    const fijos = new Set(pMov.concat(pPr)), usados = new Set(puestos);
+    let ult = n - 1;
+    fijos.forEach(id => {
+      if (usados.has(id)) return;
+      while (ult >= 0 && fijos.has(puestos[ult])) ult--;
+      if (ult < 0) return;
+      usados.delete(puestos[ult]); puestos[ult] = id; usados.add(id); ult--;
+    });
+    // Las sillas extra (alumnos lado a lado) no van pegadas a quien suele copiar, si hay otra libre.
+    if (pPr.length) {
+      const pegada = id => pPr.some(q => m.porId[q].fila === m.porId[id].fila && Math.abs(g.pos[q].x - g.pos[id].x) <= 1.6);
+      const libres = S.extras(m, sala.ev).flatMap(f => f.puestos.map(p => p.id)).filter(id => !usados.has(id) && !pegada(id));
+      puestos.forEach((id, i) => { if (libres.length && !fijos.has(id) && !sala.ev.porId[id].disponible && pegada(id)) puestos[i] = libres.shift(); });
     }
-    const distP = geo ? puestos.map(id => S.distPuerta(geo, id, sala.puerta)) : null;
     if (!n) return { asignacion: {}, costo: 0, metricas: metricasVacias() };
     const { aristas, rango } = S.vecinos(m, puestos);
     const idx = new Map(puestos.map((id, i) => [id, i]));
     const ady = puestos.map(() => []);
     aristas.forEach(([a, b, w]) => { const i = idx.get(a), j = idx.get(b); ady[i].push([j, w]); ady[j].push([i, w]); });
     const filaR = puestos.map(id => rango.get(m.porId[id].fila));
-    const al = barajar(alumnos.slice(0, n), r);   // al[i] = alumno en el puesto i
-
-    // Problemáticos: además de no quedar vecinos, se alejan entre sí dentro de un radio de unas 4 sillas.
-    const hayProb = alumnos.filter(prob).length > 1;
-    const cerca = puestos.map(() => []);
-    if (hayProb) {
-      const g = S.geometria(m);
-      for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
-        const a = g.pos[puestos[i]], b = g.pos[puestos[j]], d = Math.hypot(a.x - b.x, (a.y - b.y) * 0.8);
-        if (d < 4.2) { const w = (4.2 - d) / 4.2; cerca[i].push([j, w]); cerca[j].push([i, w]); }
-      }
-    }
-    const propio = (i) => (R.problematico && prob(al[i]) ? R.problematico * 3 * filaR[i] : 0) + (distP && R.movilidad && al[i].movilidad ? R.movilidad * distP[i] : 0);
-    const lejos = (i) => { let c = 0; if (hayProb && prob(al[i])) cerca[i].forEach(([j, w]) => { if (prob(al[j])) c += R.problematico * 3 * w; }); return c; };
-    const local = (i) => { let c = propio(i) + lejos(i); ady[i].forEach(([j, w]) => { c += w * costoPar(al[i], al[j], R, hist); }); return c; };
+    // al[i] = alumno en el puesto i. Cada grupo se sortea solo entre los puestos que le tocan.
+    const al = puestos.map(() => null);
+    const sentarEn = (l, ids) => barajar(l.slice(), r).forEach((a, i) => { if (ids[i] != null && idx.has(ids[i])) al[idx.get(ids[i])] = a; });
+    sentarEn(mov, pMov); sentarEn(pr, pPr);
+    const ya = new Set(al.filter(Boolean).map(a => a.id));
+    const resto = barajar(alumnos.slice(0, n).filter(a => !ya.has(a.id)), r);
+    al.forEach((a, i) => { if (!a) al[i] = resto.pop(); });
+    const tipo = al.map(a => (!ya.has(a.id) ? 0 : a.movilidad ? 1 : 2));
+    const grupos = [0, 1, 2].map(t => al.map((_, i) => i).filter(i => tipo[i] === t));
+    const local = (i) => { let c = 0; ady[i].forEach(([j, w]) => { c += w * costoPar(al[i], al[j], R, hist); }); return c; };
     let total = 0;
-    for (let i = 0; i < n; i++) total += propio(i) + lejos(i) / 2;
     aristas.forEach(([a, b, w]) => { total += w * costoPar(al[idx.get(a)], al[idx.get(b)], R, hist); });
 
-    // Recocido simulado: intercambios de dos alumnos.
+    // Recocido simulado: intercambios de dos alumnos del mismo grupo.
     const iters = Math.min(80000, Math.max(4000, n * 600));
     let T = 2.0;
     const enfriar = Math.pow(0.005 / T, 1 / iters);
     for (let k = 0; k < iters && n > 1; k++, T *= enfriar) {
-      const i = Math.floor(r() * n), j = Math.floor(r() * n);
+      const i = Math.floor(r() * n), gr = grupos[tipo[i]], j = gr[Math.floor(r() * gr.length)];
       if (i === j) continue;
       const antes = local(i) + local(j);
       let t = al[i]; al[i] = al[j]; al[j] = t;
@@ -352,13 +391,12 @@
         if (B) c += w * costoPar(al, B, R, hist);
       });
       const fila = s.m.porId[pid].fila - 1;
-      if (R.problematico && prob(al)) {
-        c += R.problematico * 3 * fila;
-        const g = s.g, p = g.pos[pid];
-        Object.keys(s.res.asignacion).forEach(q => { const B = porId[s.res.asignacion[q]], b = g.pos[q];
-          if (B && prob(B) && b) { const d = Math.hypot(p.x - b.x, (p.y - b.y) * 0.8); if (d < 4.2) c += R.problematico * 3 * (4.2 - d) / 4.2; } });
+      // Lugares definidos: movilidad reducida en la primera fila, cerca de la puerta; quienes suelen copiar, donde se les ve.
+      if (al.movilidad) c += 1000 * fila + R.movilidad * S.distPuerta(s.g, pid, s.puerta) + (s.ev.porId[pid].disponible ? 0 : 500);
+      else if (prob(al)) {
+        const otros = Object.keys(s.res.asignacion).filter(q => { const B = porId[s.res.asignacion[q]]; return B && prob(B); });
+        c += 100 * (notaVigilancia(s.m, s.ev, pid) + (tapado(s.m, s.g, pid, otros) ? 0.5 : 0));
       }
-      if (R.movilidad && al.movilidad) c += R.movilidad * S.distPuerta(s.g, pid, s.puerta);
       // Desempate: la sala menos llena y, dentro de ella, más cerca de la pizarra.
       return c + 0.5 * Object.keys(s.res.asignacion).length / Math.max(1, s.ev.disponibles) + 0.01 * fila + r() * 0.001;
     };
@@ -368,7 +406,7 @@
         const ocup = s.res.asignacion;
         const libres = extra
           ? S.extras(s.m, s.ev).flatMap(f => f.puestos.map(p => p.id)).filter(id => !ocup[id]).slice(0, 12)
-          : s.m.asientos.filter(p => s.ev.porId[p.id].disponible && !ocup[p.id]).map(p => p.id);
+          : s.m.asientos.filter(p => !ocup[p.id] && (s.ev.porId[p.id].disponible || (al.movilidad && p.fila === 1 && s.ev.porId[p.id].motivo !== 'manual'))).map(p => p.id);
         libres.forEach(pid => { const c = costo(al, s, pid); if (!mejor || c < mejor.c) mejor = { c, s, pid }; });
       });
       probar(false);

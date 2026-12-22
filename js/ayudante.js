@@ -33,7 +33,7 @@
     const ap = a.apellidos && a.apellidos[0] ? a.apellidos[0] : (t.length <= 2 ? t[t.length - 1] : t[t.length - 2]);
     return { nombre: t[0], apellido: t.length > 1 ? ap : '' };
   }
-  const variosCursos = () => new Set([...V.salas.flatMap(s => Object.values(s.puestos)), ...V.aparte].map(a => a.curso)).size > 1;
+  const variosCursos = () => new Set(V.salas.flatMap(s => Object.values(s.puestos)).map(a => a.curso)).size > 1;
   const grupo = a => a.curso + ' ' + a.paralelo;
 
   const ubicacion = S.ubicacion;
@@ -120,7 +120,7 @@
     V = v;
     if (TELEFONO) { prepararTelefono(); tomarAsistencia(v); }
     V.salas.forEach(s => { s.m = S.modelo(s.codigo); s.ev = S.evaluar(s.m, S.opcionesBase()); });
-    const grupos = [...new Set([...V.salas.flatMap(s => Object.values(s.puestos)), ...V.aparte].map(grupo))].sort();
+    const grupos = [...new Set(V.salas.flatMap(s => Object.values(s.puestos)).map(grupo))].sort();
     COLOR.clear(); grupos.forEach((g, i) => COLOR.set(g, S.PALETA[i % S.PALETA.length]));
     if (!SALA || !V.salas.some(s => s.codigo === SALA)) SALA = V.salas[0] ? V.salas[0].codigo : null;
     if (MARCA) {   // si el profesor movió al alumno marcado, la vista lo sigue a su sala nueva
@@ -178,17 +178,17 @@
     const s = salaActual(); if (!s) return;
     const cab = document.querySelector('.lista-ay thead tr');
     if (TOMANDO) {
-      cab.innerHTML = '<th class="n">Fila</th><th class="n">Silla</th><th>Alumno</th><th class="n">Presente</th>';
+      cab.innerHTML = '<th class="n">Fila</th><th class="n">Col.</th><th>Alumno</th><th class="n">Presente</th>';
       const filas = filasAsistencia(s);
-      $('#lista').innerHTML = filas.map(x => `<tr data-pid="${x.pid}" class="fila-as${x.p ? ' si' : ''}"><td class="n">${x.u.fila}</td><td class="n">${esc(x.u.silla)}</td><td>${esc(x.a.nombre)}</td>` +
+      $('#lista').innerHTML = filas.map(x => `<tr data-pid="${x.pid}" class="fila-as${x.p ? ' si' : ''}"><td class="n">${x.u.fila}</td><td class="n">${x.u.col}</td><td>${esc(x.a.nombre)}</td>` +
         `<td class="n"><button type="button" class="as-tog" aria-pressed="${x.p}" aria-label="${esc(x.a.nombre)}: ${x.p ? 'presente' : 'sin marcar'}">${CHECK_AS}</button></td></tr>`).join('') ||
         `<tr><td colspan="4" class="vacio-as">${FILTRO_AS === 'faltan' ? 'No falta nadie por marcar.' : 'Nadie coincide.'}</td></tr>`;
       return;
     }
-    cab.innerHTML = '<th>Alumno</th><th class="n">Fila</th><th class="n">Silla</th>';
+    cab.innerHTML = '<th>Alumno</th><th class="n">Fila</th><th class="n">Col.</th>';
     $('#lista').innerHTML = Object.entries(s.puestos).map(([pid, a]) => ({ pid, a, u: ubicacion(s.m, pid) }))
       .sort((x, y) => x.a.nombre.localeCompare(y.a.nombre, 'es'))
-      .map(x => `<tr data-pid="${x.pid}" class="${MARCA === clave(x.a) ? 'sel' : ''}"><td>${esc(x.a.nombre)}</td><td class="n">${x.u.fila}</td><td class="n">${esc(x.u.silla)}</td></tr>`).join('');
+      .map(x => `<tr data-pid="${x.pid}" class="${MARCA === clave(x.a) ? 'sel' : ''}"><td>${esc(x.a.nombre)}</td><td class="n">${x.u.fila}</td><td class="n">${x.u.col}</td></tr>`).join('');
   }
 
   // Marca a un alumno (por su nombre, curso y paralelo, así sigue marcado si el profesor lo cambia de puesto).
@@ -214,7 +214,6 @@
     const coincide = a => { const n = S.normalizar(a.nombre); return q.every(t => n.includes(t)); };
     const hall = [];
     V.salas.forEach(s => Object.entries(s.puestos).forEach(([pid, a]) => { if (coincide(a)) hall.push({ s, pid, a }); }));
-    const aparte = V.aparte.filter(coincide);
     hall.sort((x, y) => x.a.nombre.localeCompare(y.a.nombre, 'es'));
     const mostrar = hall.slice(0, 8);
     box.innerHTML = (mostrar.map(x => {
@@ -222,8 +221,7 @@
       return `<button type="button" class="res${MARCA === clave(x.a) ? ' sel' : ''}" data-sala="${x.s.codigo}" data-pid="${x.pid}">
         <b>${esc(x.a.nombre)}</b><span class="donde">${esc(nombreSala(x.s.codigo))} · ${esc(u.largo)}</span><span class="curso">${esc(x.a.curso)} · paralelo ${esc(x.a.paralelo)}</span></button>`;
     }).join('') +
-      (hall.length > 8 ? `<p class="nota">y ${hall.length - 8} más: escribe también el apellido.</p>` : '') +
-      aparte.map(a => `<div class="res aparte"><b>${esc(a.nombre)}</b><span class="donde">Rinde en otro lugar: consulta al profesor.</span></div>`).join('')) ||
+      (hall.length > 8 ? `<p class="nota">y ${hall.length - 8} más: escribe también el apellido.</p>` : '')) ||
       '<p class="nota">No está en esta evaluación. Revisa cómo se escribe o consulta al profesor.</p>';
   }
   $('#buscar').addEventListener('input', () => { if (TOMANDO) pintarLista(); else buscar(); });

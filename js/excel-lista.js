@@ -69,7 +69,8 @@
       const n = S.porCodigo && S.porCodigo[s.codigo] ? S.porCodigo[s.codigo].nombre : s.codigo;
       Object.values(s.asignacion).forEach(id => { sala[id] = 'Sala ' + n; });
     });
-    (ev.excluidos || []).forEach(id => { if (!sala[id]) sala[id] = 'Otro lugar'; });
+    // Quienes rinden aparte (inclusión) no aparecen en la lista ni en los totales.
+    (ev.excluidos || []).forEach(id => { delete sala[id]; });
     (ev.resultado.sinPuesto || []).forEach(id => { if (!sala[id]) sala[id] = 'Sin puesto'; });
     const conApellido = a => {
       const ap = (a.apellidos || []).join(' ');
@@ -92,7 +93,7 @@
       const r = resumen.get(x.sala), k = g.curso + ' · paralelo ' + g.paralelo;
       r.set(k, (r.get(k) || 0) + 1);
     }));
-    const orden = s => (s.startsWith('Sala ') ? 0 : s === 'Otro lugar' ? 1 : 2);
+    const orden = s => (s.startsWith('Sala ') ? 0 : 1);
     const salas = [...resumen.keys()].sort((a, b) => orden(a) - orden(b) || a.localeCompare(b, 'es', { numeric: true }))
       .map(s => ({ sala: s, grupos: [...resumen.get(s).entries()].map(([g, n]) => ({ grupo: g, n })), total: [...resumen.get(s).values()].reduce((a, b) => a + b, 0) }));
     return { grupos: lista, salas, unCurso: new Set(lista.map(g => g.curso)).size === 1 };

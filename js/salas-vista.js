@@ -126,13 +126,13 @@
 
     // Cabecera de columnas (clic = bloquear la columna).
     const opc = extras.opciones;
-    if (!m.sala.secciones.some(s => s.arco)) {
+    {
       g.columnas.forEach(c => {
         const bloq = opc && opc.columnas.has(c.clave);
-        const txt = m.individual ? (c.si + 1) : c.c;
+        const txt = S.columna(m, c.si, c.c);
         const est = `left:${X(c.x)};top:${px(G.pizarra - 0.05)};width:${WX(1)};height:${px(G.cabecera - 0.25)}`;
         if (lect) h.push(`<div class="cab lect" style="${est}">${txt}</div>`);
-        else h.push(`<button type="button" class="cab${bloq ? ' on' : ''}" data-col="${c.clave}" title="${esc(c.sec.nombre)}, columna ${c.c}: clic para bloquear o desbloquear" style="${est}">${txt}</button>`);
+        else h.push(`<button type="button" class="cab${bloq ? ' on' : ''}" data-col="${c.clave}" title="Columna ${txt}: clic para bloquear o desbloquear" style="${est}">${txt}</button>`);
       });
     }
 
@@ -174,8 +174,7 @@
       if (n) cls.push('ocupado');
       const rot = p.ang ? `transform:rotate(${p.ang.toFixed(2)}deg);` : '';
       const motivoTxt = { patron: 'fuera del patrón', fila: 'fila por medio', pared: 'columna de la pared', manual: 'bloqueado a mano' }[e.motivo] || 'disponible';
-      const sec = m.sala.secciones[a.si];
-      const titulo = `Fila ${a.fila} · ${sec.nombre}, silla ${a.col} · ${motivoTxt}${n ? ' · se ocupa en el lugar ' + n : ''}`;
+      const titulo = `Fila ${a.fila} · columna ${S.columna(m, a.si, a.col)} · ${motivoTxt}${n ? ' · se ocupa en el lugar ' + n : ''}`;
       h.push(`<button type="button" class="${cls.join(' ')}" data-id="${a.id}" title="${esc(titulo)}" aria-label="${esc(titulo)}" style="left:${X(p.x)};top:${px(off.y + p.y)};width:${WX(1)};height:${px(G.alto)};${rot}">${n ? '<b>' + n + '</b>' : ''}</button>`);
     });
     h.push('</div>');

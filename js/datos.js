@@ -183,8 +183,7 @@
           Object.entries(s.asignacion).forEach(([pid, aid]) => { const a = por.get(aid); if (a) puestos[pid] = ficha(a); });
           const t = leerAsist()[e.id];
           return { codigo: s.codigo, opciones: sala ? sala.opciones : null, puestos, presentes: presentesDe(e, s.codigo), conteo: t && t.salas[s.codigo] || null };
-        }),
-        aparte: (e.excluidos || []).map(id => por.get(id)).filter(Boolean).map(ficha)
+        })
       };
     },
 

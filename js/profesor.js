@@ -38,6 +38,13 @@
   }
   // Las salas nuevas quedan en modo automático: el sistema elige su separación.
   const opcNueva = () => S.opcionesAuto();
+  // Las distribuciones hechas antes de las columnas rectas conservan su separación mientras no cambien;
+  // al sortear de nuevo o cambiar algo en las salas pasan a la regla actual.
+  function pasarARectas() {
+    let cambio = false;
+    EV.salas.forEach(s => { const op = OPC.get(s.codigo); if (op && op.v === 2 && !op.rectas) { op.rectas = true; cambio = true; } });
+    if (cambio) autoAjustar();
+  }
   function autoAjustar() {
     if (EV && EV.salas.length) S.autoConfigurar(EV.salas.map(s => ({ codigo: s.codigo, op: OPC.get(s.codigo) })), nARendir());
   }
@@ -142,6 +149,7 @@
     cargarOpc();
     CURSOS = await D.cursos();
     await recargarAlumnos();
+    if (!EV.resultado) pasarARectas();
     SALA_VER = EV.salas[0] ? EV.salas[0].codigo : null;
     RES_SALA = SALA_VER;
     PASO = EV.resultado ? 5 : 0;
@@ -233,6 +241,7 @@
       Object.assign(n, { auto: false, separacion: sepActual(op), pared: op.pared, filas: op.filas, columnas: op.columnas, asientos: op.asientos, puerta: op.puerta || '' });
       OPC.set(c, n); op = n;
     }
+    pasarARectas();
     return op;
   }
 
@@ -240,7 +249,7 @@
     const elegidas = new Set(EV.salas.map(s => s.codigo));
     $('#paso').innerHTML = `<div class="tarjeta">
       <h2>Salas</h2>
-      <p class="intro">Elige una o más salas. El sistema decide solo cómo usar cada una: busca la forma más separada en que caben todos los alumnos (fila por medio, silla por medio, sin las columnas de la pared; si una fila lo permite, corrida respecto de la de adelante para que nadie quede justo detrás de otro) y la vuelve a calcular cada vez que cambias las salas o los cursos.</p>
+      <p class="intro">Elige una o más salas. El sistema decide solo cómo usar cada una: busca la forma más separada en que caben todos los alumnos (fila por medio, silla por medio, sin las columnas de la pared) y la vuelve a calcular cada vez que cambias las salas o los cursos. Los alumnos quedan en columnas rectas, las mismas en todas las filas, para que nadie tenga la prueba de otro en la diagonal inmediata.</p>
       <div class="barra" id="barraCap"></div>
       <div class="salas-grid">
         <div class="elegir-salas">${S.GRUPOS.map(g => `<h3>${g.nombre}</h3>` + S.LISTA.filter(s => s.grupo === g.id).map(s =>
@@ -251,6 +260,7 @@
       </div>${pie()}</div>`;
     $('#paso .elegir-salas').addEventListener('change', e => {
       const c = e.target.value;
+      pasarARectas();
       if (e.target.checked) { EV.salas.push({ codigo: c }); OPC.set(c, opcNueva()); SALA_VER = c; }
       else { EV.salas = EV.salas.filter(s => s.codigo !== c); OPC.delete(c); if (SALA_VER === c) SALA_VER = EV.salas[0] ? EV.salas[0].codigo : null; }
       refrescarSalas();
@@ -295,7 +305,7 @@
           <span class="sep-modo${auto ? ' auto' : ''}">${auto ? 'Elegida por el sistema' : 'Elegida a mano'}</span></div>
         <div class="numeros"><span>Sillas de la sala</span><b>${m.capacidad}</b><span>Se usan</span><b>${ev.disponibles}</b></div>
         <div><h3>Puerta de la sala</h3>${sel('oPuerta', [['', 'No indicada'], ['ad-izq', 'Adelante, a la izquierda'], ['ad-der', 'Adelante, a la derecha'], ['at-izq', 'Atrás, a la izquierda'], ['at-der', 'Atrás, a la derecha']], op.puerta || '')}
-          <p class="usuario">Mirando hacia la pizarra. Sirve para sentar junto a ella a quienes tienen movilidad reducida.</p></div>
+          <p class="usuario">Mirando hacia la pizarra. Sirve para sentar cerca de ella, en la primera fila, a quienes tienen movilidad reducida.</p></div>
         <details class="avanzado" id="avanzado"${AVANZADO ? ' open' : ''}><summary>Ajustes avanzados</summary>
           <div class="av-cuerpo">
             <div><h3>Separación</h3>${sel('oSep', seps, sep)}</div>
@@ -388,7 +398,7 @@
   function pasoAlumnos() {
     $('#paso').innerHTML = `<div class="tarjeta">
       <h2>Alumnos</h2>
-      <p class="intro">Marca a los alumnos <b>problemáticos</b> (se sientan adelante, lo más lejos posible entre sí y repartidos entre las salas), a quienes tienen <b>movilidad reducida</b> (se sientan junto a la puerta) y a quienes <b>rinden aparte</b> (por ejemplo, con apoyo de inclusión). Del resto se encarga el sorteo.</p>
+      <p class="intro">Marca a los alumnos <b>problemáticos</b> (suelen copiar: se sientan adelante y junto al pasillo, donde es más fácil verlos, repartidos entre las salas), a quienes tienen <b>movilidad reducida</b> (primera fila, cerca de la puerta) y a quienes <b>rinden aparte</b> (por ejemplo, con apoyo de inclusión; no aparecen en las listas ni en la vista de los ayudantes). Del resto se encarga el sorteo.</p>
       <p class="nota-prob">La marca de problemático la ven solo los profesores, nunca los ayudantes. Se recuerda por el rol del alumno: aparece en todos sus cursos de matemáticas y en los semestres siguientes, hasta que un profesor la quite.</p>
       <div id="notaPuerta"></div>
       <div class="barra" id="barraAl"></div>
@@ -438,7 +448,7 @@
     }).join('') || '<tr><td colspan="5" class="usuario">Nadie coincide con el filtro.</td></tr>';
     const cap = capTotal(), n = nARendir();
     const sinPuerta = EV.movilidad.length ? EV.salas.filter(x => !OPC.get(x.codigo).puerta).map(x => nombreSala(x.codigo)) : [];
-    $('#notaPuerta').innerHTML = sinPuerta.length ? `<div class="advertencia"><b>Falta indicar la puerta de ${sinPuerta.join(', ')}.</b> Hazlo en el paso Salas para sentar junto a ella a quienes tienen movilidad reducida. Si no, quedan en la primera fila, en la orilla.</div>` : '';
+    $('#notaPuerta').innerHTML = sinPuerta.length ? `<div class="advertencia"><b>Falta indicar la puerta de ${sinPuerta.join(', ')}.</b> Hazlo en el paso Salas para sentar cerca de ella a quienes tienen movilidad reducida. Si no, quedan en la primera fila, en la orilla.</div>` : '';
     $('#barraAl').innerHTML = `A sentar: <b>${n}</b> · Problemáticos: <b>${EV.problematicos.length}</b>${EV.movilidad.length ? ` · Movilidad reducida: <b>${EV.movilidad.length}</b>` : ''} · Rinden aparte: <b>${EV.excluidos.length}</b> · Puestos separados: <b>${cap}</b>` +
       ` · ${estadoCap(n, () => 'caben todos')}`;
     actualizarPie();
@@ -457,6 +467,7 @@
   const conMarcas = a => Object.assign({}, a, { problematico: !!a.problematico, excluir: EV.excluidos.includes(a.id), movilidad: (EV.movilidad || []).includes(a.id) });
   async function sortear(semilla) {
     HIST = await D.historial(EV.cursos, EV.id);
+    pasarARectas();
     const reglas = {};
     // Las reglas de mezcla se aplican siempre; el profesor no las ve ni las cambia.
     Object.keys(S.REGLAS_BASE).forEach(k => { reglas[k] = S.REGLAS_BASE[k]; });
@@ -519,7 +530,8 @@
     const grupos = [...new Set(ALUMNOS.map(a => a.curso + ' ' + a.paralelo))].sort();
     const color = new Map(grupos.map((g, i) => [g, PALETA[i % PALETA.length]]));
     // Sillas extra ocupadas (fuera de las opciones de uso) por sala.
-    const extraDe = c => { const ev = S.evaluar(S.modelo(c), OPC.get(c)); return Object.keys(asignacionDe(c)).filter(pid => !ev.porId[pid].disponible).length; };
+    // (No cuenta la de movilidad reducida en la primera fila: esa silla se eligió a propósito.)
+    const extraDe = c => { const m = S.modelo(c), ev = S.evaluar(m, OPC.get(c)), as = asignacionDe(c); return Object.keys(as).filter(pid => !ev.porId[pid].disponible && !(m.porId[pid].fila === 1 && EV.movilidad.includes(as[pid]))).length; };
     const extras = R.salas.map(s => [s.codigo, extraDe(s.codigo)]).filter(x => x[1]);
     const nExtra = extras.reduce((t, x) => t + x[1], 0);
     // ¿Cambió la lista del curso después de hacer la distribución (retiros, botón de pánico, alumnos nuevos)?
@@ -585,7 +597,7 @@
       et.set(pid, {
         l1: corto(a), l2: a.paralelo, color: color.get(g),
         clase: (a.problematico ? 'problematico' : EV.movilidad.includes(aid) ? 'movilidad' : '') + (ev.porId[pid].disponible ? '' : ' extra') + (SEL && SEL.codigo === RES_SALA && SEL.pid === pid ? ' sel-origen' : ''),
-        titulo: `${a.nombre} · rol ${a.rol} · ${a.curso} paralelo ${a.paralelo} · fila ${m.porId[pid].fila}${ev.porId[pid].disponible ? '' : ' · silla extra'}`
+        titulo: `${a.nombre} · rol ${a.rol} · ${a.curso} paralelo ${a.paralelo} · ${S.ubicacion(m, pid).largo}${ev.porId[pid].disponible ? '' : ' · silla extra'}`
       });
     });
     S.dibujar($('#lienzoRes'), m, ev, { etiquetas: et, maxU: 64, puerta: OPC.get(RES_SALA).puerta });

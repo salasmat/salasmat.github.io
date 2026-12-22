@@ -96,6 +96,39 @@
     return out;
   };
 
+  // Sala de un solo bloque (anfiteatros, B205, B206, E104): se entra a las filas por los extremos,
+  // así que las orillas son pasillo y no pared.
+  S.orillasSonPasillo = m => !m.individual && m.sala.secciones.length === 1;
+
+  // Sillas que hay entre cada puesto y el pasillo más cercano (0 = da al pasillo), y por qué lado.
+  //   Dos o más sectores: el pasillo es el que los separa. Un solo bloque: los extremos de cada fila.
+  //   Pupitres individuales: todos dan a un pasillo.
+  S.alPasillo = function (m) {
+    if (m._pasillo) return m._pasillo;
+    const out = new Map(), nSec = m.sala.secciones.length, unBloque = S.orillasSonPasillo(m);
+    const porTramo = new Map();
+    m.asientos.forEach(a => { const k = a.fila + '|' + a.si; if (!porTramo.has(k)) porTramo.set(k, []); porTramo.get(k).push(a); });
+    porTramo.forEach(l => {
+      l.sort((a, b) => a.col - b.col);
+      const izq = unBloque || l[0].si > 0, der = unBloque || l[0].si < nSec - 1;
+      l.forEach((a, i) => {
+        if (m.individual) { out.set(a.id, { d: 0, entre: [] }); return; }
+        const op = [];
+        if (izq) op.push(l.slice(0, i));
+        if (der) op.push(l.slice(i + 1));
+        op.sort((x, y) => x.length - y.length);
+        out.set(a.id, op.length ? { d: op[0].length, entre: op[0].map(x => x.id) } : { d: 99, entre: [] });
+      });
+    });
+    return (m._pasillo = out);
+  };
+
+  // Número de columna de un puesto, seguido de izquierda a derecha en toda la sala (sin reiniciar en el pasillo).
+  S.columna = function (m, si, col) {
+    if (m.individual) return si + 1;
+    return m.sala.secciones.slice(0, si).reduce((t, s) => t + s.ancho, 0) + col;
+  };
+
   // Opciones de uso por defecto.
   S.opcionesBase = function () {
     return {
@@ -111,18 +144,20 @@
 
   // Opciones automáticas (versión 2): el sistema elige la separación de cada sala
   // según cuántos alumnos hay. Las de la versión 1 (sin «v») se siguen leyendo igual,
-  // para que las distribuciones guardadas antes no cambien.
+  // para que las distribuciones guardadas antes no cambien. «rectas»: los alumnos se sientan
+  // en las mismas columnas en todas las filas; las guardadas sin esa marca conservan la
+  // separación con que se hicieron hasta que se sortean de nuevo.
   S.opcionesAuto = function () {
     const op = S.opcionesBase();
     delete op.patron; delete op.filaPorMedio;
-    return Object.assign(op, { v: 2, auto: true, separacion: 'max', pared: 'ambas' });
+    return Object.assign(op, { v: 2, auto: true, rectas: true, separacion: 'max', pared: 'ambas' });
   };
 
   // Para guardar las opciones (los Set y Map no pasan a JSON).
-  S.opcionesAJson = op => (op.v === 2 ? {
+  S.opcionesAJson = op => (op.v === 2 ? Object.assign({
     v: 2, auto: !!op.auto, separacion: op.separacion, pared: op.pared,
     filas: [...op.filas], columnas: [...op.columnas], asientos: [...op.asientos], puerta: op.puerta || ''
-  } : {
+  }, op.rectas ? { rectas: true } : {}) : {
     patron: op.patron, filaPorMedio: op.filaPorMedio, pared: op.pared,
     filas: [...op.filas], columnas: [...op.columnas], asientos: [...op.asientos], puerta: op.puerta || ''
   });
@@ -130,6 +165,7 @@
     if (j && j.v === 2) {
       const op = S.opcionesAuto();
       op.auto = !!j.auto;
+      op.rectas = !!j.rectas;
       op.separacion = j.separacion || 'zigzag';
       op.pared = j.pared || 'ninguna';
       op.filas = new Set(j.filas || []);
@@ -156,8 +192,10 @@
      la pared no se usa, la de al lado pasa a usarse: no se pierden dos sillas.
      Separaciones:
        'max'      fila por medio y silla por medio: nadie al lado, adelante ni atrás.
-       'zigzag'   silla por medio, alternando entre filas: nadie al lado y, donde
-                  se puede, nadie justo adelante.
+       'zigzag'   silla por medio en todas las filas: nadie al lado. Con «rectas» se usan
+                  las mismas columnas en todas las filas: adelante se ve una espalda y
+                  nadie queda en la diagonal inmediata. (Las distribuciones antiguas, sin
+                  «rectas», corrían una silla en cada fila; de ahí el nombre.)
        'sugerido' el patrón que se usó en el certamen conjunto (algunas salas).
        'todas'    todas las sillas. */
   const LADO = 1.6;      // dos sillas de una fila a esta distancia (en anchos de silla) o menos quedan lado a lado
@@ -212,6 +250,46 @@
     return out;
   }
 
+  /* Columnas rectas: elige qué columnas se usan, las mismas en todas las filas, sin dos
+     columnas vecinas. Cada sector separado por un pasillo se decide por su cuenta. Gana la
+     elección con más puestos; si empatan, la que usa las sillas del pasillo y deja más
+     espacio entre columnas. */
+  const gruposDe = m => (m.sala.separacion === 'espacio' ? [m.sala.secciones.map((_, i) => i)] : m.sala.secciones.map((_, i) => [i]));
+  function columnasRectas(m, ids) {
+    const g = geoDe(m), cols = new Map(), nSec = m.sala.secciones.length, unBloque = S.orillasSonPasillo(m);
+    ids.forEach(id => { const a = m.porId[id], k = a.si + ':' + a.col; if (!cols.has(k)) cols.set(k, { x: g.pos[id].x, si: a.si, col: a.col, ids: [] }); cols.get(k).ids.push(id); });
+    const l = [...cols.values()].sort((a, b) => a.x - b.x);
+    const valor = c => c.ids.length + (!m.individual &&
+      ((c.col === 1 && (unBloque || c.si > 0)) || (c.col === m.sala.secciones[c.si].ancho && (unBloque || c.si < nSec - 1))) ? 0.1 : 0);
+    // mejor[i]: la mejor elección que termina en la columna i.
+    const mejor = l.map(() => null);
+    let fin = null;
+    l.forEach((c, i) => {
+      let b = { v: 0, prev: null };
+      for (let j = 0; j < i; j++) {
+        const dx = c.x - l[j].x;
+        if (dx <= LADO) continue;
+        const v = mejor[j].v - 0.05 / dx;
+        if (v > b.v + 1e-9) b = { v, prev: j };
+      }
+      mejor[i] = { v: b.v + valor(c), prev: b.prev };
+      if (fin == null || mejor[i].v > mejor[fin].v + 1e-9) fin = i;
+    });
+    const out = [];
+    for (let i = fin; i != null; i = mejor[i].prev) out.push(...l[i].ids);
+    return out;
+  }
+  function usarRectas(m, libres, filaPorMedio) {
+    const out = new Set();
+    gruposDe(m).forEach(gr => {
+      const deGrupo = libres.filter(id => gr.includes(m.porId[id].si));
+      if (!filaPorMedio) { columnasRectas(m, deGrupo).forEach(id => out.add(id)); return; }
+      const [imp, par] = [1, 0].map(p => columnasRectas(m, deGrupo.filter(id => m.porId[id].fila % 2 === p)));
+      (par.length > imp.length ? par : imp).forEach(id => out.add(id));
+    });
+    return out;
+  }
+
   function evaluarV2(m, op) {
     const pared = S.pared(m, op.pared);
     const ps = m.sala.patronSugerido;
@@ -224,7 +302,8 @@
       motivo[a.id] = mo;
       if (!mo) libres.push(a.id);
     });
-    const usar = op.separacion === 'max' ? filaYSillaPorMedio(m, libres)
+    const usar = op.rectas && (op.separacion === 'max' || op.separacion === 'zigzag') ? usarRectas(m, libres, op.separacion === 'max')
+      : op.separacion === 'max' ? filaYSillaPorMedio(m, libres)
       : op.separacion === 'zigzag' ? sillaPorMedio(m, libres) : new Set(libres);
     const porId = {};
     let disponibles = 0;
@@ -247,6 +326,8 @@
     { separacion: 'zigzag', pared: 'ambas' },
     { separacion: 'zigzag', pared: 'ninguna' }
   ];
+  // En las salas de un solo bloque las orillas son pasillo: no hay columnas de la pared que dejar libres.
+  const nivelesDe = (m, op) => (op.rectas && S.orillasSonPasillo(m) ? S.NIVELES.filter(x => x.pared === 'ninguna') : S.NIVELES);
   S.SEPARACIONES = { max: 'Fila por medio y silla por medio', zigzag: 'Silla por medio, todas las filas', sugerido: 'Patrón del certamen conjunto', todas: 'Todas las sillas' };
   // Texto corto de la separación de una sala.
   S.textoSeparacion = function (op) {
@@ -261,10 +342,9 @@
      más puestos gana; después vuelve a apretar las que se pueda sin dejar a nadie fuera.
      Devuelve la capacidad total con la configuración elegida. */
   S.autoConfigurar = function (items, n) {
-    const ult = S.NIVELES.length - 1;
-    const autos = items.filter(it => it.op.v === 2 && it.op.auto).map(it => ({ it, k: 0, cap: [] }));
+    const autos = items.filter(it => it.op.v === 2 && it.op.auto).map(it => ({ it, k: 0, cap: [], niv: nivelesDe(S.modelo(it.codigo), it.op) }));
     const capDe = (a, k) => {
-      if (a.cap[k] == null) a.cap[k] = evaluarV2(S.modelo(a.it.codigo), Object.assign({}, a.it.op, S.NIVELES[k])).disponibles;
+      if (a.cap[k] == null) a.cap[k] = evaluarV2(S.modelo(a.it.codigo), Object.assign({}, a.it.op, a.niv[k])).disponibles;
       return a.cap[k];
     };
     const fijo = items.filter(it => !(it.op.v === 2 && it.op.auto)).reduce((t, it) => t + S.evaluar(S.modelo(it.codigo), it.op).disponibles, 0);
@@ -272,7 +352,7 @@
     while (total() < n) {
       let mejor = null;
       autos.forEach(a => {
-        for (let k = a.k + 1; k <= ult; k++) {
+        for (let k = a.k + 1; k < a.niv.length; k++) {
           const gana = capDe(a, k) - capDe(a, a.k);
           if (gana > 0) { if (!mejor || gana > mejor.gana) mejor = { a, k, gana }; break; }
         }
@@ -286,7 +366,7 @@
         if (a.k > 0 && total() - (capDe(a, a.k) - capDe(a, a.k - 1)) >= n) { a.k--; cambio = true; }
       });
     }
-    autos.forEach(a => Object.assign(a.it.op, S.NIVELES[a.k]));
+    autos.forEach(a => Object.assign(a.it.op, a.niv[a.k]));
     return total();
   };
 
@@ -319,16 +399,10 @@
     return out;
   }
 
-  // Ubicación legible de un puesto. fila; silla corta («izq. 2», «col. 3», «4»); largo («fila 3 · sector izquierdo, silla 2»).
+  // Ubicación legible de un puesto: fila, columna (seguida en toda la sala), corta («col. 7») y larga («fila 3 · columna 7»).
   S.ubicacion = function (m, pid) {
-    const a = m.porId[pid], sec = m.sala.secciones[a.si];
-    if (m.individual) return { fila: a.fila, silla: 'col. ' + (a.si + 1), largo: `fila ${a.fila} · columna ${a.si + 1}` };
-    if (m.sala.secciones.length > 1) {
-      const n = sec.nombre.toLowerCase(), k = n.match(/columna (\d+)/);
-      const ab = /izquierd/.test(n) ? 'izq.' : /derech/.test(n) ? 'der.' : k ? 'col. ' + k[1] : '';
-      return { fila: a.fila, silla: (ab + ' ' + a.col).trim(), largo: `fila ${a.fila} · ${n}, silla ${a.col}` };
-    }
-    return { fila: a.fila, silla: String(a.col), largo: `fila ${a.fila} · silla ${a.col}` };
+    const a = m.porId[pid], c = S.columna(m, a.si, a.col);
+    return { fila: a.fila, col: c, silla: 'col. ' + c, largo: `fila ${a.fila} · columna ${c}` };
   };
 
   // Sillas extra para cuando no alcanzan los puestos separados: las que quedaron
