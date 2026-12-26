@@ -1,9 +1,20 @@
 /* =====================================================================
    Motor de sorteo
    1) Reparte a los alumnos entre las salas elegidas.
-   2) En cada sala elige los puestos (según patrón, pared, bloqueos y
-      modo de llenado) y sienta a los alumnos buscando la distribución
-      que menos rompe las reglas de mezcla.
+   2) En cada sala hace el plano: qué curso y paralelo va en cada puesto.
+   3) Sienta a los alumnos en los puestos de su curso y paralelo.
+
+   El plano (planificar)
+     1.º Cada columna es de un solo curso, mientras se pueda: las pruebas se
+     entregan al primero y pasan hacia atrás. Solo se mezcla una columna cuando
+     lo que queda de un curso no alcanza para llenarla.
+     2.º Las columnas de cursos distintos se alternan: al lado y en diagonal queda
+     gente de otro curso; adelante y atrás, del mismo, y ahí solo se ve una espalda. Si hay un solo curso, se alternan sus paralelos.
+     Si todos caben separados se usan los puestos separados, desde la pizarra.
+     Si no caben, el plano elige también las sillas: agrega columnas desde la
+     pizarra hacia atrás donde queden al lado cursos distintos, y evita que
+     alguien quede con un compañero a cada lado. En las salas configuradas a mano
+     se respetan los puestos elegidos y solo se agregan sillas.
 
    Reglas (peso 0 = apagada):
      paralelo   vecinos del mismo curso y paralelo
@@ -17,16 +28,14 @@
      problematico  alumnos que suelen copiar: donde más rápido se les ve y se llega
                 a ellos. Primero las sillas que dan al pasillo en las primeras 4 filas,
                 desde la pizarra; después las demás de las filas 1 y 2. Se reparten
-                entre las salas y se evita con más fuerza que queden cerca de alguien
-                de su paralelo o con su mismo apellido.
+                entre las salas. No se les deja un vacío especial al lado, para que
+                no se note la marca; de su lado queda gente de otro curso, como con
+                todos, y se evita más que haya alguien con su mismo apellido.
 
    «Vecino» = el puesto ocupado más cercano en la misma fila, sin pasillo
    de por medio (peso 1; 1,5 si la silla es contigua; 0,5 si hay dos sillas
    vacías entre medio), el de adelante o atrás (0,6) y la diagonal (0,35 a una
    silla; 0,2 a dos).
-   Si no alcanzan los puestos separados, se suman sillas extra (las que el
-   patrón dejaba libres) desde la primera fila de cada sala: los alumnos que
-   quedan pegados se sientan adelante.
    Todo es reproducible: la misma semilla da el mismo resultado.
    ===================================================================== */
 (function () {
@@ -220,45 +229,320 @@
     return out;
   }
 
-  function sentar(sala, alumnos, R, hist, r) {
+  // ---------- plano por columnas de curso y paralelo ----------
+  // Costos de dos puestos ocupados. «igual»: si son del mismo curso (la misma prueba);
+  // «cerca»: aunque sean de cursos distintos. Distancias en anchos de silla.
+  function costoPuestos(dx, df) {
+    if (df === 0) {
+      if (dx <= 1.2) return { igual: 3, cerca: 1, lado: true };
+      if (dx <= 1.6) return { igual: 2.5, cerca: 0.8, lado: true };
+      if (dx <= 2.4) return { igual: 1, cerca: 0.1 };
+      if (dx <= 3.5) return { igual: 0.35, cerca: 0 };
+    } else if (df === 1 && dx > 0.6) {
+      if (dx <= 1.35) return { igual: 1.5, cerca: 0.05 };
+      if (dx <= 1.6) return { igual: 1.2, cerca: 0.05 };
+      if (dx <= 2.4) return { igual: 0.1, cerca: 0 };
+    }
+    return null;
+  }
+  const AMBOS_LADOS = 0.8;   // alguien con un compañero a cada lado
+  const HUECO = 2.5;         // cada silla vacía con alguien más atrás en su columna: las columnas parten adelante y siguen derecho
+  // Columna que cambia de curso de una fila a otra: es lo que más se evita, para que las pruebas se entreguen
+  // al primero de la columna y pasen hacia atrás. Entre paralelos del mismo curso la prueba es la misma.
+  const costoCambio = (mismoCurso, varios) => (!mismoCurso ? 5 : varios ? 0.4 : 1);
+  const SOLO = 2.5;          // un problemático sin nadie al lado cuando el de atrás sí tiene (se notaría)
+  const ATRAS = 0.5;         // por cada fila que un problemático se aleja de la pizarra, siempre en el pasillo
+  const TAPAR = 0.6;         // un problemático justo detrás de otro
+  // Llenar desde la pizarra: lo que cuesta pasar de la primera a la última fila. Pesa menos que un cambio de
+  // curso en la columna o que dos del mismo curso lado a lado, y más que casi todo lo demás.
+  const FONDO = { separados: 6, juntos: 3 };
+
+  // Cuánto se parecen dos grupos (curso y paralelo) para copiar: 1 = la misma prueba.
+  // Con varios cursos, dos paralelos del mismo curso cuentan casi igual que uno solo. Con un solo curso todos
+  // tienen la misma prueba: se alternan los paralelos y, si no caben separados, también se evita que queden juntos.
+  const OTRO_PARALELO = 0.6;
+  function parecido(cursos, varios, juntos) {
+    const matriz = f => cursos.map((a, i) => cursos.map((b, j) => f(a === b, i === j)));
+    return {
+      sim: matriz((curso, igual) => (igual ? 1 : !curso ? 0 : varios ? 0.85 : juntos ? OTRO_PARALELO : 0)),
+      cambio: matriz((curso, igual) => (igual ? 0 : costoCambio(curso, varios)))
+    };
+  }
+
+  /* Decide qué grupo va en cada puesto.
+       cand   puestos que se pueden usar
+       cuenta cuántos alumnos de cada grupo hay que sentar (sin los fijos)
+       sim, cambio   parecido entre grupos y costo de que una columna pase de uno a otro
+       fijos  [{ id, tipo, grupo }]: puestos de movilidad reducida (1) y problemáticos (2)
+       base   puestos que tienen que quedar ocupados (salas configuradas a mano)
+       nota   id -> qué tan vigilado es un puesto: un problemático puede pasar a otro igual de bueno
+       fondo  peso de llenar desde la pizarra
+     Devuelve el plano: { cand, C, est, tipo, poner } (est[i] = grupo del puesto cand[i], o -1 si queda vacío). */
+  function planificar(m, g, cand, cuenta, { sim, cambio }, fijos, base, nota, fondo, r) {
+    const pasillo = m.sala.separacion === 'pasillo';
+    const A = cand.map(id => m.porId[id]), N = A.length;
+    const est = new Int16Array(N).fill(-1), tipo = new Int8Array(N), fija = new Uint8Array(N);
+    const idx = new Map(cand.map((id, i) => [id, i]));
+    const vj = A.map(() => []), vi = A.map(() => []), vc = A.map(() => []), lados = A.map(() => []);
+    for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
+      if (i === j || (pasillo && A[i].si !== A[j].si)) continue;
+      const c = costoPuestos(Math.abs(g.pos[A[i].id].x - g.pos[A[j].id].x), Math.abs(A[i].fila - A[j].fila));
+      if (!c) continue;
+      vj[i].push(j); vi[i].push(c.igual); vc[i].push(c.cerca);
+      if (c.lado) lados[i].push(j);
+    }
+    // Columnas: cada puesto con el de adelante y el de atrás.
+    const cols = new Map();
+    A.forEach((a, i) => { const k = a.si + ':' + a.col; if (!cols.has(k)) cols.set(k, []); cols.get(k).push(i); });
+    const C = [...cols.values()].map(l => l.sort((x, y) => A[x].fila - A[y].fila));
+    const del = new Int16Array(N).fill(-1), det = new Int16Array(N).fill(-1);
+    C.forEach(l => l.forEach((i, k) => { if (k) { del[i] = l[k - 1]; det[l[k - 1]] = i; } }));
+
+    // Partida: los fijos, la base y el resto desde la pizarra.
+    fijos.forEach(f => { const i = idx.get(f.id); est[i] = f.grupo; tipo[i] = f.tipo; });
+    const lista = [];
+    cuenta.forEach((c, k) => { for (let q = 0; q < c; q++) lista.push(k); });
+    base.forEach(id => { fija[idx.get(id)] = 1; });
+    const orden = A.map((_, i) => i).filter(i => est[i] < 0).sort((x, y) => fija[y] - fija[x] || A[x].fila - A[y].fila || x - y);
+    // Los que se ocupan, columna por columna: así cada curso parte en columnas completas.
+    const nCol = new Int16Array(N);
+    C.forEach((l, k) => l.forEach(i => { nCol[i] = k; }));
+    orden.slice(0, lista.length).sort((x, y) => nCol[x] - nCol[y] || A[x].fila - A[y].fila).forEach((i, q) => { est[i] = lista[q]; });
+
+    // Problemático sin nadie al lado, cuando el de atrás sí tiene: ese vacío se notaría.
+    const conAlguien = i => lados[i].some(z => est[z] >= 0);
+    const solo = i => {
+      let s = det[i];
+      while (s >= 0 && est[s] < 0) s = det[s];
+      return s >= 0 && lados[i].length && !conAlguien(i) && conAlguien(s) ? SOLO : 0;
+    };
+    let marcados = [];   // puestos de los problemáticos
+    const solos = () => { let c = 0; marcados.forEach(i => { c += solo(i); }); return c; };
+
+    const porFila = fondo / Math.max(1, Math.max(...A.map(a => a.fila)) - 1);
+    // Costo de todo lo que toca a un puesto (al cambiar un solo puesto, la diferencia es exacta).
+    const costo = i => {
+      const e = est[i], d = del[i], t = det[i];
+      // En la columna, el ocupado más cercano adelante y atrás (aunque haya sillas vacías entre medio).
+      let p = d, s = t, huecos = 0;
+      while (p >= 0 && est[p] < 0) { p = del[p]; huecos++; }
+      while (s >= 0 && est[s] < 0) s = det[s];
+      if (e < 0) return (s >= 0 ? HUECO : 0) + (p >= 0 && s >= 0 ? cambio[est[p]][est[s]] : 0);
+      const S1 = sim[e], J = vj[i], I = vi[i], K = vc[i], L = lados[i];
+      let c = porFila * A[i].fila, l = 0;
+      for (let q = 0; q < J.length; q++) { const f = est[J[q]]; if (f >= 0) c += K[q] + I[q] * S1[f]; }
+      for (let q = 0; q < L.length; q++) {
+        const j = L[q];
+        if (est[j] < 0) continue;
+        l++;
+        const M = lados[j];
+        for (let z = 0; z < M.length; z++) if (M[z] !== i && est[M[z]] >= 0) c += AMBOS_LADOS;
+      }
+      if (l > 1) c += AMBOS_LADOS;
+      if (s < 0) c += HUECO * huecos;
+      if (p >= 0) c += cambio[e][est[p]];
+      if (s >= 0) c += cambio[e][est[s]];
+      return c;
+    };
+    const poner = (i, v) => { const a = costo(i); est[i] = v; return costo(i) - a; };
+    const puede = (i, j) => est[i] !== est[j] && tipo[i] === tipo[j] && !((est[i] < 0 && fija[j]) || (est[j] < 0 && fija[i]));
+    const cambiar = (i, j) => { const x = est[i], y = est[j]; return poner(i, y) + poner(j, x); };
+    // Problemáticos: puestos a los que se pueden pasar (igual de vigilados, o cualquiera del pasillo en las
+    // primeras filas, con un costo por fila) y cuántos quedan uno detrás de otro.
+    const notas = fijos.some(f => f.tipo === 2) ? cand.map(nota) : null;
+    const iguales = i => A.map((_, j) => j).filter(j => tipo[j] === 0 && (notas[j] === notas[i] || (notas[j] < FILAS_PASILLO && notas[i] < FILAS_PASILLO)) && !(est[j] < 0 && fija[i]));
+    const taparse = i => (del[i] >= 0 && tipo[del[i]] === 2 ? 1 : 0) + (det[i] >= 0 && tipo[det[i]] === 2 ? 1 : 0);
+    const mover = (i, j) => {
+      let d = ATRAS * (notas[j] - notas[i]) - TAPAR * taparse(i);
+      tipo[i] = 0; tipo[j] = 2;
+      d += TAPAR * taparse(j);
+      return d + cambiar(i, j);
+    };
+
+    const hayVacios = lista.length + fijos.length < N;
+    const plano = { cand, C, est, tipo, poner };
+    if (!hayVacios && new Set(est).size < 2) return plano;
+    const verSolos = hayVacios && fijos.some(f => f.tipo === 2);
+    const partida = est.slice(), tipoIni = tipo.slice(), ITER = Math.min(45000, 6000 + 500 * N), INICIOS = [2.5, 1.5, 1.5, 0.8];
+    let mejor = null, vMejor = Infinity;
+    for (const T0 of INICIOS) {
+      est.set(partida); tipo.set(tipoIni);
+      marcados = A.map((_, i) => i).filter(i => tipo[i] === 2);
+      let sol = verSolos ? solos() : 0;
+      let T = T0, act = 0, minimo = 0, foto = [est.slice(), tipo.slice()];
+      const enfriar = Math.pow(0.02 / T0, 1 / ITER);
+      for (let k = 0; k < ITER; k++, T *= enfriar) {
+        let d = 0;
+        if (k % 25 === 0 && C.length > 1) {
+          // Dos columnas completas, o desde una fila hacia atrás.
+          const a = C[Math.floor(r() * C.length)], b = C[Math.floor(r() * C.length)];
+          if (a === b) continue;
+          const hechos = [], s0 = sol;
+          const desde = k % 50 ? A[a[Math.floor(r() * a.length)]].fila : 0;
+          for (let x = 0, y = 0; x < a.length && y < b.length;) {
+            const df = A[a[x]].fila - A[b[y]].fila;
+            if (df < 0) x++; else if (df > 0) y++;
+            else if (A[a[x]].fila < desde) { x++; y++; }
+            else { if (puede(a[x], b[y])) { d += cambiar(a[x], b[y]); hechos.push([a[x], b[y]]); } x++; y++; }
+          }
+          if (verSolos) { sol = solos(); d += sol - s0; }
+          if (d <= 0 || r() < Math.exp(-d / T)) act += d;
+          else { hechos.forEach(([i, j]) => { const x = est[i]; est[i] = est[j]; est[j] = x; }); sol = s0; }
+        } else if (notas && k % 25 === 7) {
+          // Un problemático, a otro puesto igual de vigilado.
+          const q = Math.floor(r() * marcados.length), i = marcados[q], op = iguales(i), s0 = sol;
+          if (!op.length) continue;
+          const j = op[Math.floor(r() * op.length)];
+          d = mover(i, j);
+          marcados[q] = j;
+          if (verSolos) { sol = solos(); d += sol - s0; }
+          if (d <= 0 || r() < Math.exp(-d / T)) act += d;
+          else { const x = est[i]; est[i] = est[j]; est[j] = x; tipo[i] = 2; tipo[j] = 0; marcados[q] = i; sol = s0; }
+        } else {
+          const i = Math.floor(r() * N);
+          // Uno de cada cuatro intentos es dentro de la misma columna.
+          let j = Math.floor(r() * N);
+          if (k % 4 === 0) { const l = cols.get(A[i].si + ':' + A[i].col); j = l[Math.floor(r() * l.length)]; }
+          if (i === j || !puede(i, j)) continue;
+          d = cambiar(i, j);
+          // Solo cambia si una silla se ocupa o se desocupa.
+          const s0 = sol;
+          if (verSolos && (est[i] < 0 || est[j] < 0)) { sol = solos(); d += sol - s0; }
+          if (d <= 0 || r() < Math.exp(-d / T)) act += d;
+          else { const x = est[i]; est[i] = est[j]; est[j] = x; sol = s0; }
+        }
+        if (act < minimo - 1e-9 && T < 0.4) { minimo = act; foto = [est.slice(), tipo.slice()]; }
+      }
+      if (minimo < vMejor - 1e-9) { vMejor = minimo; mejor = foto; }
+    }
+    // Repaso final, silla por silla: mientras algún cambio de dos puestos mejore el plano, se hace.
+    est.set(mejor[0]); tipo.set(mejor[1]);
+    marcados = A.map((_, i) => i).filter(i => tipo[i] === 2);
+    let sol = verSolos ? solos() : 0;
+    for (let pasada = 0, sigue = true; sigue && pasada < 12; pasada++) {
+      sigue = false;
+      for (let i = 0; i < N; i++) for (let j = i + 1; j < N; j++) {
+        if (!puede(i, j)) continue;
+        let d = cambiar(i, j);
+        const s0 = sol;
+        if (verSolos && (est[i] < 0 || est[j] < 0)) { sol = solos(); d += sol - s0; }
+        if (d < -1e-6) sigue = true;
+        else { const x = est[i]; est[i] = est[j]; est[j] = x; sol = s0; }
+      }
+    }
+    return plano;
+  }
+
+  /* Con varias salas y todos mezclados, los cupos de cada curso se ajustan entre las salas para que las
+     columnas calcen: si en una sala sobran 3 de un curso y en otra faltan 3, se cambian. No cambia cuántos
+     alumnos hay en cada sala ni qué sillas se usan, y cada sala sigue con todos los cursos que tenía. */
+  const HOLGURA = 0.35;      // cuánto puede variar la cantidad de un curso en una sala (al menos 3 alumnos)
+  function calzarSalas(planos, cursoDe, r) {
+    const cuantos = planos.map(p => { const c = new Map(); p.est.forEach(e => { if (e >= 0) c.set(cursoDe[e], (c.get(cursoDe[e]) || 0) + 1); }); return c; });
+    const rango = cuantos.map(c => new Map([...c].map(([k, n]) => { const h = Math.max(3, Math.round(n * HOLGURA)); return [k, [Math.max(1, n - h), n + h]]; })));
+    // Un tramo seguido de una columna, sin los lugares definidos.
+    const tramo = (p, largo) => {
+      const l = p.C[Math.floor(r() * p.C.length)].filter(i => p.est[i] >= 0 && p.tipo[i] === 0);
+      if (!l.length) return l;
+      const a = Math.floor(r() * l.length);
+      return l.slice(a, a + largo);
+    };
+    const ITER = 12000 * planos.length, T0 = 1.2, enfriar = Math.pow(0.02 / T0, 1 / ITER);
+    let T = T0, act = 0, minimo = 0, foto = null;
+    for (let k = 0; k < ITER; k++, T *= enfriar) {
+      const a = Math.floor(r() * planos.length), b = Math.floor(r() * planos.length), P = planos[a], Q = planos[b];
+      const largo = k % 2 ? 1 + Math.floor(r() * 12) : 1;
+      let x = tramo(P, largo), y = tramo(Q, largo);
+      const n = Math.min(x.length, y.length);
+      if (!n || (P === Q && x.some(i => y.includes(i)))) continue;
+      const hechos = [];
+      let d = 0;
+      for (let q = 0; q < n; q++) {
+        const e = P.est[x[q]], f = Q.est[y[q]];
+        if (e === f) continue;
+        d += P.poner(x[q], f) + Q.poner(y[q], e);
+        hechos.push([x[q], y[q], e, f]);
+        if (P !== Q) [[a, e, f], [b, f, e]].forEach(([s, sale, entra]) => { const c = cuantos[s]; c.set(cursoDe[sale], c.get(cursoDe[sale]) - 1); c.set(cursoDe[entra], (c.get(cursoDe[entra]) || 0) + 1); });
+      }
+      if (!hechos.length) continue;
+      const cabe = P === Q || [a, b].every(s => [...cuantos[s]].every(([c, v]) => { const g = rango[s].get(c); return g ? v >= g[0] && v <= g[1] : v === 0; }));
+      if (cabe && (d <= 0 || r() < Math.exp(-d / T))) {
+        act += d;
+        if (act < minimo - 1e-9) { minimo = act; foto = planos.map(p => p.est.slice()); }
+      } else {
+        hechos.forEach(([i, j, e, f]) => {
+          P.est[i] = e; Q.est[j] = f;
+          if (P !== Q) [[a, f, e], [b, e, f]].forEach(([s, sale, entra]) => { const c = cuantos[s]; c.set(cursoDe[sale], c.get(cursoDe[sale]) - 1); c.set(cursoDe[entra], (c.get(cursoDe[entra]) || 0) + 1); });
+        });
+      }
+    }
+    planos.forEach((p, i) => { if (foto) p.est.set(foto[i]); else p.est.set(p.inicial); });
+    return !!foto;
+  }
+
+  // El plano de una sala: qué curso y paralelo va en cada puesto y quiénes tienen un lugar definido.
+  // «grupos» es la lista de todos los cursos y paralelos de la evaluación.
+  function planear(sala, alumnos, grupos, r) {
     const m = sala.m;
-    const puestos = S.llenar(m, sala.ev, alumnos.length, sala.llenado || 'adelante');
-    const n = puestos.length;
-    const g = S.geometria(m);
-    // Primero, los puestos de quienes tienen un lugar definido. Entran siempre en juego
-    // (reemplazan a los últimos del orden de llenado).
-    const mov = alumnos.slice(0, n).filter(a => a.movilidad), pr = alumnos.slice(0, n).filter(a => prob(a) && !a.movilidad);
+    const separados = S.llenar(m, sala.ev, alumnos.length, sala.llenado || 'adelante');
+    const n = separados.length;
+    if (!n) return null;
+    const g = S.geometria(m), usables = m.asientos.filter(a => sala.ev.porId[a.id].motivo !== 'manual').map(a => a.id);
+    const lista = alumnos.slice(0, n);
+    // Primero, los puestos de quienes tienen un lugar definido.
+    const mov = lista.filter(a => a.movilidad), pr = lista.filter(a => prob(a) && !a.movilidad);
     const pMov = puestosMovilidad(m, sala.ev, g, sala.puerta, mov.length);
     const pPr = puestosVigilados(m, sala.ev, g, new Set(pMov), pr.length, r);
-    const fijos = new Set(pMov.concat(pPr)), usados = new Set(puestos);
-    let ult = n - 1;
-    fijos.forEach(id => {
-      if (usados.has(id)) return;
-      while (ult >= 0 && fijos.has(puestos[ult])) ult--;
-      if (ult < 0) return;
-      usados.delete(puestos[ult]); puestos[ult] = id; usados.add(id); ult--;
-    });
-    // Las sillas extra (alumnos lado a lado) no van pegadas a quien suele copiar, si hay otra libre.
-    if (pPr.length) {
-      const pegada = id => pPr.some(q => m.porId[q].fila === m.porId[id].fila && Math.abs(g.pos[q].x - g.pos[id].x) <= 1.6);
-      const libres = S.extras(m, sala.ev).flatMap(f => f.puestos.map(p => p.id)).filter(id => !usados.has(id) && !pegada(id));
-      puestos.forEach((id, i) => { if (libres.length && !fijos.has(id) && !sala.ev.porId[id].disponible && pegada(id)) puestos[i] = libres.shift(); });
+    const lugar = new Map();
+    [[mov, pMov, 1], [pr, pPr, 2]].forEach(([l, ids, tipo]) => barajar(l.slice(), r).forEach((a, i) => { if (ids[i]) lugar.set(a.id, { id: ids[i], tipo }); }));
+
+    // Grupos presentes en la sala (curso y paralelo) y puestos en juego.
+    const grupo = a => grupos.indice.get(grupoDe(a, 'paralelo'));
+    const variosGrupos = new Set(lista.map(grupo)).size > 1;
+    const cuenta = grupos.curso.map(() => 0);
+    lista.forEach(a => { if (!lugar.has(a.id)) cuenta[grupo(a)]++; });
+    const fijos = lista.filter(a => lugar.has(a.id)).map(a => Object.assign({ grupo: grupo(a) }, lugar.get(a.id)));
+    const falta = n > sala.ev.disponibles;
+    let cand, base = [];
+    if (falta) {
+      // No caben separados: entran en juego todas las sillas. En una sala configurada a mano, los puestos elegidos se ocupan siempre.
+      cand = usables;
+      if (!(sala.opciones && sala.opciones.v === 2 && sala.opciones.auto)) base = separados.filter(id => sala.ev.porId[id].disponible);
+    } else if (sala.llenado !== 'repartir' && variosGrupos) {
+      // Caben separados: todos los puestos separados, desde la pizarra; una columna puede ser más larga que otra para no mezclar cursos.
+      cand = m.asientos.filter(a => sala.ev.porId[a.id].disponible || fijos.some(f => f.id === a.id)).map(a => a.id);
+    } else {
+      // Un solo grupo (filas completas desde la pizarra) o repartidos por toda la sala. Los lugares definidos entran siempre (reemplazan a los últimos del orden de llenado).
+      const def = new Set(fijos.map(f => f.id));
+      cand = separados.filter(id => !def.has(id)).slice(0, n - def.size).concat([...def]);
     }
-    if (!n) return { asignacion: {}, costo: 0, metricas: metricasVacias() };
+    // Con «todas las sillas» a mano también hay puestos lado a lado, aunque quepan todos.
+    const juntos = falta || S.conVecinoAlLado(m, cand).length > 0;
+    const parecidos = parecido(grupos.curso, new Set(lista.map(a => a.curso)).size > 1, juntos);
+    const plano = planificar(m, g, cand, cuenta, parecidos, fijos, base, id => notaVigilancia(m, sala.ev, id), juntos ? FONDO.juntos : FONDO.separados, r);
+    plano.inicial = plano.est.slice();
+    return { m, n, lista, lugar, plano };
+  }
+
+  // Cada alumno, en un puesto de su grupo.
+  function sentar({ m, n, lista, lugar, plano: vivo }, grupos, R, hist, r) {
+    const grupo = a => grupos.indice.get(grupoDe(a, 'paralelo'));
+    const plano = new Map();
+    vivo.cand.forEach((id, i) => { if (vivo.est[i] >= 0) plano.set(id, { grupo: vivo.est[i], tipo: vivo.tipo[i] }); });
+
+    const puestos = m.asientos.map(a => a.id).filter(id => plano.has(id));
     const { aristas, rango } = S.vecinos(m, puestos);
     const idx = new Map(puestos.map((id, i) => [id, i]));
     const ady = puestos.map(() => []);
     aristas.forEach(([a, b, w]) => { const i = idx.get(a), j = idx.get(b); ady[i].push([j, w]); ady[j].push([i, w]); });
     const filaR = puestos.map(id => rango.get(m.porId[id].fila));
-    // al[i] = alumno en el puesto i. Cada grupo se sortea solo entre los puestos que le tocan.
-    const al = puestos.map(() => null);
-    const sentarEn = (l, ids) => barajar(l.slice(), r).forEach((a, i) => { if (ids[i] != null && idx.has(ids[i])) al[idx.get(ids[i])] = a; });
-    sentarEn(mov, pMov); sentarEn(pr, pPr);
-    const ya = new Set(al.filter(Boolean).map(a => a.id));
-    const resto = barajar(alumnos.slice(0, n).filter(a => !ya.has(a.id)), r);
-    al.forEach((a, i) => { if (!a) al[i] = resto.pop(); });
-    const tipo = al.map(a => (!ya.has(a.id) ? 0 : a.movilidad ? 1 : 2));
-    const grupos = [0, 1, 2].map(t => al.map((_, i) => i).filter(i => tipo[i] === t));
+    const bolsa = new Map(), claveBolsa = (t, k) => t + ':' + k;
+    barajar(lista.slice(), r).forEach(a => { const k = claveBolsa(lugar.has(a.id) ? lugar.get(a.id).tipo : 0, grupo(a)); if (!bolsa.has(k)) bolsa.set(k, []); bolsa.get(k).push(a); });
+    const tipo = puestos.map(id => claveBolsa(plano.get(id).tipo, plano.get(id).grupo));
+    const al = tipo.map(k => bolsa.get(k).pop());
+    // Los intercambios son solo entre alumnos del mismo grupo y con el mismo tipo de lugar.
+    const mismos = {};
+    tipo.forEach((k, i) => { (mismos[k] = mismos[k] || []).push(i); });
     const local = (i) => { let c = 0; ady[i].forEach(([j, w]) => { c += w * costoPar(al[i], al[j], R, hist); }); return c; };
     let total = 0;
     aristas.forEach(([a, b, w]) => { total += w * costoPar(al[idx.get(a)], al[idx.get(b)], R, hist); });
@@ -268,7 +552,7 @@
     let T = 2.0;
     const enfriar = Math.pow(0.005 / T, 1 / iters);
     for (let k = 0; k < iters && n > 1; k++, T *= enfriar) {
-      const i = Math.floor(r() * n), gr = grupos[tipo[i]], j = gr[Math.floor(r() * gr.length)];
+      const i = Math.floor(r() * n), gr = mismos[tipo[i]], j = gr[Math.floor(r() * gr.length)];
       if (i === j) continue;
       const antes = local(i) + local(j);
       let t = al[i]; al[i] = al[j]; al[j] = t;
@@ -352,8 +636,23 @@
     });
     asignarExtras(salas, alumnos.length);
     const { porSala, sinPuesto } = repartir(salas, alumnos, cfg, r);
+    // Todos los cursos y paralelos de la evaluación.
+    const claves = [...new Set(alumnos.map(a => grupoDe(a, 'paralelo')))].sort();
+    const grupos = { indice: new Map(claves.map((k, i) => [k, i])), curso: claves.map(k => alumnos.find(a => grupoDe(a, 'paralelo') === k).curso) };
+    const planes = salas.map((s, i) => planear(s, porSala[i], grupos, r));
+    const conGente = planes.filter(Boolean);
+    if ((cfg.reparto || 'mezclado') === 'mezclado' && conGente.length > 1 && new Set(grupos.curso).size > 1 && calzarSalas(conGente.map(p => p.plano), grupos.curso, r)) {
+      // Los cupos cambiaron: los alumnos sin lugar definido se reparten de nuevo según el plano de cada sala.
+      const bolsas = grupos.curso.map(() => []);
+      conGente.forEach(p => p.lista.forEach(a => { if (!p.lugar.has(a.id)) bolsas[grupos.indice.get(grupoDe(a, 'paralelo'))].push(a); }));
+      bolsas.forEach(b => barajar(b, r));
+      conGente.forEach(p => {
+        p.lista = p.lista.filter(a => p.lugar.has(a.id));
+        p.plano.est.forEach((e, i) => { if (e >= 0 && p.plano.tipo[i] === 0) p.lista.push(bolsas[e].pop()); });
+      });
+    }
     const res = salas.map((s, i) => {
-      const x = sentar(s, porSala[i], R, hist, r);
+      const x = planes[i] ? sentar(planes[i], grupos, R, hist, r) : { asignacion: {}, costo: 0, metricas: metricasVacias() };
       return { codigo: s.codigo, capacidad: s.cap, extra: s.extra, asignacion: x.asignacion, costo: x.costo, metricas: x.metricas };
     });
     return { semilla: String(cfg.semilla), salas: res, extra: salas.reduce((t, s) => t + s.extra, 0), sinPuesto: sinPuesto.map(a => a.id), excluidos: cfg.alumnos.filter(a => a.excluir).map(a => a.id) };
@@ -361,8 +660,8 @@
 
   /* Ubicar solo a los nuevos: deja a todos donde están y sienta a los alumnos que
      llegaron a la lista (y a los que habían quedado sin puesto) en los puestos libres
-     que menos rompen las reglas de mezcla. Si no quedan puestos libres, usa sillas
-     extra desde la primera fila. Cambia cfg.resultado y devuelve { ubicados, sinPuesto }.
+     que menos rompen las reglas de mezcla. Si no quedan puestos separados, usa las
+     demás sillas libres, de preferencia adelante. Cambia cfg.resultado y devuelve { ubicados, sinPuesto }.
      cfg = { resultado, nuevos: [alumno], porId: { id: alumno }, salas: [{ codigo, opciones }],
              reglas, historial, semilla } */
   S.ubicarNuevos = function (cfg) {
@@ -382,15 +681,21 @@
     const prioridad = a => (a.movilidad ? 2 : prob(a) ? 1 : 0);
     const nuevos = barajar(cfg.nuevos.map(prep), r).sort((x, y) => prioridad(y) - prioridad(x));
     const sinPuesto = [], ubicados = [];
+    const varios = new Set(Object.values(porId).map(a => a.curso)).size > 1;
+    const Rn = Object.assign({}, R, { curso: 0, paralelo: 0 });
+    const alLado = (s, pid) => Object.keys(s.res.asignacion).some(q => q !== pid && s.m.porId[q].fila === s.m.porId[pid].fila && (s.m.sala.separacion !== 'pasillo' || s.m.porId[q].si === s.m.porId[pid].si) && Math.abs(s.g.pos[q].x - s.g.pos[pid].x) <= 1.6);
     const costo = (al, s, pid) => {
-      const ids = Object.keys(s.res.asignacion).concat(pid);
+      const P = s.m.porId[pid], fila = P.fila - 1;
       let c = 0;
-      S.vecinos(s.m, ids).aristas.forEach(([x, y, w]) => {
-        if (x !== pid && y !== pid) return;
-        const B = porId[s.res.asignacion[x === pid ? y : x]];
-        if (B) c += w * costoPar(al, B, R, hist);
+      // Lo mismo que cuida el plano: nadie de su curso al lado ni en diagonal, y seguir la columna de su grupo.
+      Object.keys(s.res.asignacion).forEach(q => {
+        const Q = s.m.porId[q], B = porId[s.res.asignacion[q]];
+        if (!B || (s.m.sala.separacion === 'pasillo' && Q.si !== P.si)) return;
+        const mismo = al.curso === B.curso && al.paralelo === B.paralelo, sim = mismo ? 1 : al.curso !== B.curso ? 0 : varios ? 0.85 : OTRO_PARALELO;
+        const k = costoPuestos(Math.abs(s.g.pos[q].x - s.g.pos[pid].x), Math.abs(Q.fila - P.fila));
+        if (k) c += 2 * (k.cerca + k.igual * sim) + (k.igual >= 1 ? costoPar(al, B, Rn, hist) : 0);
+        else if (Q.si === P.si && Q.col === P.col && Math.abs(Q.fila - P.fila) === 1 && !mismo) c += 2 * costoCambio(al.curso === B.curso, varios);
       });
-      const fila = s.m.porId[pid].fila - 1;
       // Lugares definidos: movilidad reducida en la primera fila, cerca de la puerta; quienes suelen copiar, donde se les ve.
       if (al.movilidad) c += 1000 * fila + R.movilidad * S.distPuerta(s.g, pid, s.puerta) + (s.ev.porId[pid].disponible ? 0 : 500);
       else if (prob(al)) {
@@ -398,19 +703,22 @@
         c += 100 * (notaVigilancia(s.m, s.ev, pid) + (tapado(s.m, s.g, pid, otros) ? 0.5 : 0));
       }
       // Desempate: la sala menos llena y, dentro de ella, más cerca de la pizarra.
-      return c + 0.5 * Object.keys(s.res.asignacion).length / Math.max(1, s.ev.disponibles) + 0.01 * fila + r() * 0.001;
+      return c + 0.5 * Object.keys(s.res.asignacion).length / Math.max(1, s.ev.disponibles) + 0.2 * fila + r() * 0.001;
     };
     nuevos.forEach(al => {
       let mejor = null;
       const probar = extra => salas.forEach(s => {
         const ocup = s.res.asignacion;
         const libres = extra
-          ? S.extras(s.m, s.ev).flatMap(f => f.puestos.map(p => p.id)).filter(id => !ocup[id]).slice(0, 12)
-          : s.m.asientos.filter(p => !ocup[p.id] && (s.ev.porId[p.id].disponible || (al.movilidad && p.fila === 1 && s.ev.porId[p.id].motivo !== 'manual'))).map(p => p.id);
+          ? s.m.asientos.filter(p => !ocup[p.id] && s.ev.porId[p.id].motivo !== 'manual').map(p => p.id)
+          : s.m.asientos.filter(p => !ocup[p.id] && !alLado(s, p.id) && (s.ev.porId[p.id].disponible || (al.movilidad && p.fila === 1 && s.ev.porId[p.id].motivo !== 'manual'))).map(p => p.id);
         libres.forEach(pid => { const c = costo(al, s, pid); if (!mejor || c < mejor.c) mejor = { c, s, pid }; });
       });
       probar(false);
-      if (!mejor) probar(true);
+      // Quien tiene un lugar definido lo conserva aunque quede con un compañero al lado: movilidad reducida,
+      // en la primera fila; un problemático, adelante o en el pasillo.
+      const lejos = mejor && (al.movilidad ? mejor.s.m.porId[mejor.pid].fila > 1 : prob(al) && notaVigilancia(mejor.s.m, mejor.s.ev, mejor.pid) >= 20);
+      if (!mejor || lejos) probar(true);
       if (mejor) { mejor.s.res.asignacion[mejor.pid] = al.id; ubicados.push(al.id); }
       else sinPuesto.push(al.id);
     });

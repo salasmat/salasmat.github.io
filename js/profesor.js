@@ -61,14 +61,14 @@
     if (f <= 0) return `<span class="ok-t">${okTxt(cap - n)}</span>`;
     const sinSilla = f - extrasTotal();
     if (sinSilla > 0) return `<span class="mal-t">faltan ${sinSilla} sillas aunque se usen todas</span>`;
-    return `<span class="av-t">faltan ${f} puestos separados: ${f} alumnos irán lado a lado en las primeras filas</span>`;
+    return `<span class="av-t">faltan ${f} puestos separados: algunos alumnos quedarán lado a lado</span>`;
   }
   // Advertencia (no bloquea): hay sillas, pero no todos quedan separados.
   function advertencia(k) {
     if (k !== 2 && k !== 4) return '';
     const f = nARendir() - capTotal();
     if (f <= 0) return '';
-    return `Faltan ${f} puestos separados: ${f} alumnos quedarán lado a lado en las primeras filas.`;
+    return `Faltan ${f} puestos separados: algunos alumnos quedarán lado a lado.`;
   }
   const nARendir = () => ALUMNOS.filter(a => !EV.excluidos.includes(a.id)).length;
   const nCursos = () => Object.values(EV.cursos).filter(l => l.length).length;
@@ -197,7 +197,7 @@
     if (i > PASO && PASO === 2) {
       const f = nARendir() - capTotal();
       if (f > 0) await avisar('No todos los alumnos quedan separados', `<p>Con las salas elegidas hay <b>${capTotal()} puestos separados</b> para <b>${nARendir()} alumnos</b>.</p>
-        <p>Faltan ${f}: ${f === 1 ? 'ese alumno se sentará' : 'esos alumnos se sentarán'} en sillas extra de las primeras filas, <b>al lado de otro compañero</b>.</p>
+        <p>Faltan ${f}, así que algunos alumnos quedarán <b>al lado de otro compañero</b>.</p>
         <p>Para que todos queden separados, agrega otra sala.</p>`);
     }
     await guardar(true);
@@ -488,11 +488,13 @@
   }
   // Ventana de aviso cuando no todos quedan separados (una vez por cada situación distinta).
   function avisoExtras(r) {
-    const por = r.salas.filter(s => s.extra).map(s => nombreSala(s.codigo) + ': ' + s.extra);
+    const cuantos = r.salas.filter(s => s.extra).map(s => [s.codigo, S.conVecinoAlLado(S.modelo(s.codigo), Object.keys(s.asignacion)).length]).filter(x => x[1]);
+    const por = cuantos.map(([c, k]) => nombreSala(c) + ': ' + k), n = cuantos.reduce((t, x) => t + x[1], 0);
+    if (!n) return;
     const clave = EV.id + '|' + por.join(',');
     if (clave === ULT_AVISO) return;
     ULT_AVISO = clave;
-    setTimeout(() => avisar('No todos los alumnos quedan separados', `<p>No alcanzaban los puestos separados: <b>${r.extra} alumno${r.extra > 1 ? 's quedaron' : ' quedó'} al lado de otro compañero</b>, en sillas extra de las primeras filas, donde se les vigila mejor.</p>
+    setTimeout(() => avisar('No todos los alumnos quedan separados', `<p>No alcanzaban los puestos separados: <b>${n} alumnos quedaron con un compañero al lado</b>.</p>
       <p>${por.length > 1 ? 'Por sala' : 'Sala'}: ${esc(por.join(' · '))}.</p><p>Si quieres que todos queden separados, vuelve al paso Salas y agrega otra sala.</p>`), 60);
   }
   const semillaNueva = () => 'S' + Date.now().toString(36).toUpperCase();
@@ -529,11 +531,13 @@
     const codigo = EV.codigo ? S.codigoLegible(EV.codigo) : '';
     const grupos = [...new Set(ALUMNOS.map(a => a.curso + ' ' + a.paralelo))].sort();
     const color = new Map(grupos.map((g, i) => [g, PALETA[i % PALETA.length]]));
-    // Sillas extra ocupadas (fuera de las opciones de uso) por sala.
+    // Salas donde no alcanzaron los puestos separados y cuántos alumnos quedaron con alguien al lado.
     // (No cuenta la de movilidad reducida en la primera fila: esa silla se eligió a propósito.)
     const extraDe = c => { const m = S.modelo(c), ev = S.evaluar(m, OPC.get(c)), as = asignacionDe(c); return Object.keys(as).filter(pid => !ev.porId[pid].disponible && !(m.porId[pid].fila === 1 && EV.movilidad.includes(as[pid]))).length; };
-    const extras = R.salas.map(s => [s.codigo, extraDe(s.codigo)]).filter(x => x[1]);
+    const extras = R.salas.filter(s => extraDe(s.codigo)).map(s => [s.codigo, S.conVecinoAlLado(S.modelo(s.codigo), Object.keys(s.asignacion)).length]).filter(x => x[1]);
     const nExtra = extras.reduce((t, x) => t + x[1], 0);
+    // ¿Faltaron puestos separados, o quedaron juntos solo por cambios hechos a mano?
+    const faltaron = extras.some(([c]) => Object.keys(asignacionDe(c)).length > capSala(c));
     // ¿Cambió la lista del curso después de hacer la distribución (retiros, botón de pánico, alumnos nuevos)?
     const conPuesto = new Set(R.salas.flatMap(s => Object.values(s.asignacion)).concat(R.sinPuesto || []));
     const yaNo = [...conPuesto].filter(id => !POR_ID[id]).length;
@@ -561,16 +565,16 @@
         <p class="intro">${fechaTxt(EV.fecha)} · ${esc(EV.horaInicio)}–${esc(EV.horaTermino)} · ${R.salas.map(s => nombreSala(s.codigo)).join(', ')}${EV.manual ? ' · con cambios hechos a mano' : ''}</p>
         <div class="barra">
           <span>Sentados <b>${sent}</b>${EV.excluidos.length ? ` · rinden aparte <b>${EV.excluidos.length}</b>` : ''}</span>
-          ${nExtra ? `<span class="av-t">· en sillas extra ${nExtra}</span>` : ''}
+          ${nExtra ? `<span class="av-t">· con un compañero al lado ${nExtra}</span>` : ''}
           ${R.sinPuesto.length ? `<span class="mal-t">· sin puesto ${R.sinPuesto.length}</span>` : ''}
         </div>
-        ${nExtra ? `<div class="advertencia"><b>No alcanzaban los puestos separados.</b> ${nExtra} alumno${nExtra > 1 ? 's' : ''} ocupa${nExtra > 1 ? 'n' : ''} sillas extra en las primeras filas (${extras.map(([c, k]) => nombreSala(c) + ': ' + k).join(', ')}), así que ahí quedan lado a lado, cerca de la pizarra.</div>` : ''}
+        ${nExtra ? `<div class="advertencia"><b>${faltaron ? 'No alcanzaban los puestos separados.' : 'Hay alumnos juntos por los cambios hechos a mano.'}</b> ${nExtra} alumnos quedan con un compañero al lado (${extras.map(([c, k]) => nombreSala(c) + ': ' + k).join(', ')}).${faltaron ? ' Para separarlos a todos, agrega otra sala.' : ''}</div>` : ''}
         <div class="res-grid">
           <div>
             <div class="pestanas" id="pestRes">${R.salas.map(s => `<button type="button" data-sala="${s.codigo}" aria-selected="${s.codigo === RES_SALA}">${nombreSala(s.codigo)} · ${Object.keys(s.asignacion).length}</button>`).join('')}</div>
-            <div class="colores leyenda" style="margin:0 0 10px">${grupos.map(g => `<span><i style="background:${color.get(g)};border-color:${color.get(g)}"></i>${g}</span>`).join('')}${ALUMNOS.some(a => a.problematico) ? '<span><i class="lg-prob"></i>Problemático</span>' : ''}${EV.movilidad.length ? '<span><i style="box-shadow:inset 0 0 0 2px var(--ok)"></i>Movilidad reducida</span>' : ''}${nExtra ? '<span><i class="ex"></i>Silla extra</span>' : ''}</div>
+            <div class="colores leyenda" style="margin:0 0 10px">${grupos.map(g => `<span><i style="background:${color.get(g)};border-color:${color.get(g)}"></i>${g}</span>`).join('')}${ALUMNOS.some(a => a.problematico) ? '<span><i class="lg-prob"></i>Problemático</span>' : ''}${EV.movilidad.length ? '<span><i style="box-shadow:inset 0 0 0 2px var(--ok)"></i>Movilidad reducida</span>' : ''}</div>
             <div class="lienzo" id="lienzoRes"></div>
-            <p class="ayuda-res" id="ayudaSel">${SEL ? 'Ahora haz clic en otro puesto, de esta u otra sala, para intercambiar o mover.' : 'Para cambiar a alguien de puesto, arrástralo a otro puesto: si está ocupado, los dos se intercambian. Para llevarlo a otra sala, déjalo un momento sobre la pestaña de esa sala. También sirve hacer clic en el alumno y luego en el otro puesto.'}</p>
+            <p class="ayuda-res" id="ayudaSel">${SEL ? 'Ahora haz clic en otro puesto, de esta u otra sala, para intercambiar o mover.' : 'Para cambiar a alguien de puesto, arrástralo a cualquier silla: si está vacía, queda ahí; si está ocupada, los dos se intercambian. Para llevarlo a otra sala, déjalo un momento sobre la pestaña de esa sala. También sirve hacer clic en el alumno y luego en el otro puesto.'}</p>
           </div>
           <div class="tarjeta lista-sala"><table><thead><tr><th>Alumno</th><th class="n">Fila</th></tr></thead><tbody id="listaRes"></tbody></table></div>
         </div>
@@ -590,14 +594,17 @@
     // sala visible
     const m = S.modelo(RES_SALA), asig = asignacionDe(RES_SALA);
     const ev = S.evaluar(m, OPC.get(RES_SALA));
+    // Con el sorteo hecho, a cualquier silla vacía se puede llevar a un alumno: todas se ven libres, menos las bloqueadas a mano.
+    m.asientos.forEach(a => { if (!asig[a.id] && ev.porId[a.id].motivo !== 'manual') ev.porId[a.id] = { disponible: true, motivo: null }; });
+    const juntos = new Set(S.conVecinoAlLado(m, Object.keys(asig)));
     const et = new Map();
     Object.entries(asig).forEach(([pid, aid]) => {
       const a = POR_ID[aid]; if (!a) return;
       const g = a.curso + ' ' + a.paralelo;
       et.set(pid, {
         l1: corto(a), l2: a.paralelo, color: color.get(g),
-        clase: (a.problematico ? 'problematico' : EV.movilidad.includes(aid) ? 'movilidad' : '') + (ev.porId[pid].disponible ? '' : ' extra') + (SEL && SEL.codigo === RES_SALA && SEL.pid === pid ? ' sel-origen' : ''),
-        titulo: `${a.nombre} · rol ${a.rol} · ${a.curso} paralelo ${a.paralelo} · ${S.ubicacion(m, pid).largo}${ev.porId[pid].disponible ? '' : ' · silla extra'}`
+        clase: (a.problematico ? 'problematico' : EV.movilidad.includes(aid) ? 'movilidad' : '') + (SEL && SEL.codigo === RES_SALA && SEL.pid === pid ? ' sel-origen' : ''),
+        titulo: `${a.nombre} · rol ${a.rol} · ${a.curso} paralelo ${a.paralelo} · ${S.ubicacion(m, pid).largo}${juntos.has(pid) ? ' · con un compañero al lado' : ''}`
       });
     });
     S.dibujar($('#lienzoRes'), m, ev, { etiquetas: et, maxU: 64, puerta: OPC.get(RES_SALA).puerta });
@@ -739,7 +746,7 @@
     const asig = asignacionDe(d.codigo), origen = asignacionDe(o.codigo);
     if (o.codigo === d.codigo && o.pid === d.pid) { pintarResultado(); return; }
     const ev = S.evaluar(S.modelo(d.codigo), OPC.get(d.codigo)).porId[d.pid];
-    if (!asig[d.pid] && !ev.disponible) { pintarResultado(); toast('Ese puesto no se usa con las opciones de esta sala.'); return; }
+    if (!asig[d.pid] && ev.motivo === 'manual') { pintarResultado(); toast('Esa silla la bloqueaste a mano en el paso Salas.'); return; }
     const a = origen[o.pid], b = asig[d.pid];
     if (!a) { pintarResultado(); return; }
     asig[d.pid] = a;

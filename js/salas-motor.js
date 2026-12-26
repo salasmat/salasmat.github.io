@@ -405,6 +405,12 @@
     return { fila: a.fila, col: c, silla: 'col. ' + c, largo: `fila ${a.fila} · columna ${c}` };
   };
 
+  // Puestos (de los ocupados) que tienen a alguien justo al lado.
+  S.conVecinoAlLado = function (m, ids) {
+    const g = geoDe(m), pasillo = m.sala.separacion === 'pasillo';
+    return ids.filter(a => ids.some(b => a !== b && m.porId[a].fila === m.porId[b].fila && (!pasillo || m.porId[a].si === m.porId[b].si) && Math.abs(g.pos[a].x - g.pos[b].x) <= LADO));
+  };
+
   // Sillas extra para cuando no alcanzan los puestos separados: las que quedaron
   // fuera por el patrón, la fila por medio o la pared (nunca las bloqueadas a mano).
   // Se ordenan por fila desde la pizarra: los alumnos que quedan lado a lado
