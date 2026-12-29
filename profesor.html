@@ -6,8 +6,8 @@
 <title>Distribución de salas · Profesores</title>
 <link rel="icon" type="image/png" href="img/icono.png">
 <link rel="stylesheet" href="css/salas.css?v=12">
-<link rel="stylesheet" href="css/profesor.css?v=14">
-<link rel="stylesheet" href="css/admin.css?v=5">
+<link rel="stylesheet" href="css/profesor.css?v=16">
+<link rel="stylesheet" href="css/admin.css?v=6">
 <link rel="stylesheet" href="css/acta.css?v=7">
 </head>
 <body>
@@ -57,13 +57,13 @@
         <span class="adm-sem" id="semCursos"></span>
       </div>
       <label class="soltar" id="soltar">
-        <input type="file" id="archivos" accept=".xlsx,.xls,.csv" multiple>
+        <input type="file" id="archivos" accept=".xlsx,.xlsm,.xls,.ods,.csv,.txt,.xml,.htm,.html,.zip" multiple>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M12 18v-6M9 15l3-3 3 3"/></svg>
         <span><b>Elige los archivos</b> o arrástralos aquí</span>
-        <small>.xlsx, .xls o .csv · puedes elegir varios a la vez</small>
+        <small>Excel, LibreOffice (.ods), .csv o un .zip con varias listas · puedes elegir varios a la vez</small>
       </label>
       <details class="pegar-lista">
-        <summary>O pega la lista copiada desde Excel o desde una página</summary>
+        <summary>O pega la lista copiada desde Excel, un PDF o una página</summary>
         <div class="pegar-cuerpo">
           <div class="campo pegar-curso">
             <label for="cursoPegado">Curso (si no viene en lo pegado)</label>
@@ -83,6 +83,7 @@
       <h2>Cursos de este semestre</h2>
       <p class="intro">Las listas se pueden actualizar cuantas veces haga falta (retiros, botón de pánico, cambios de paralelo). Cada alumno conserva su lugar en las distribuciones ya hechas; quienes ya no aparecen dejan de estar disponibles para las nuevas.</p>
       <div id="tablaCursos"></div>
+      <div id="verLista"></div>
     </div>
   </section>
 
@@ -93,7 +94,7 @@
       <p class="intro">Desde un Excel con nombres y apellidos, o escribiendo un profesor por línea. El usuario y la clave inicial son la inicial del nombre, un punto y el primer apellido (por ejemplo <span class="mono">n.soto</span>). Al entrar por primera vez, cada profesor debe elegir su propia clave.</p>
       <div class="adm-dos">
         <label class="soltar chico" id="soltarProf">
-          <input type="file" id="archivoProf" accept=".xlsx,.xls,.csv">
+          <input type="file" id="archivoProf" accept=".xlsx,.xlsm,.xls,.ods,.csv,.txt,.xml">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M12 18v-6M9 15l3-3 3 3"/></svg>
           <span><b>Excel de profesores</b></span>
           <small>nombre y dos apellidos</small>
@@ -109,6 +110,8 @@
 
     <div class="tarjeta adm-bloque">
       <h2>Cuentas</h2>
+      <div class="filtros" id="profFiltros" hidden><input class="buscar" id="profBuscar" type="search" placeholder="Buscar por nombre o usuario" aria-label="Buscar una cuenta" autocomplete="off" spellcheck="false">
+        <button type="button" data-fp="todas">Todas · <b></b></button><button type="button" data-fp="activas">Activas · <b></b></button><button type="button" data-fp="pend">Clave inicial · <b></b></button><button type="button" data-fp="inact">Desactivadas · <b></b></button></div>
       <div id="tablaProfes"></div>
     </div>
   </section>
@@ -162,9 +165,9 @@
 <footer class="firma">Hecho por <span>Nicolás Soto</span></footer>
 
 <script src="js/salas-datos.js?v=3"></script>
-<script src="js/salas-motor.js?v=11"></script>
+<script src="js/salas-motor.js?v=12"></script>
 <script src="js/salas-vista.js?v=12"></script>
-<script src="js/sorteo.js?v=10"></script>
+<script src="js/sorteo.js?v=11"></script>
 <script src="js/datos-ficticios.js?v=2"></script>
 <script src="js/datos.js?v=10"></script>
 <script src="js/config.js?v=2"></script>
@@ -172,10 +175,10 @@
 <script src="js/datos-nube.js?v=7"></script>
 <script src="js/sesion.js?v=4"></script>
 <script src="js/pdf-lista.js?v=6"></script>
-<script src="js/excel-lista.js?v=4"></script>
-<script src="js/xlsx.js?v=3"></script>
-<script src="js/importar.js?v=5"></script>
-<script src="js/admin.js?v=7"></script>
-<script src="js/profesor.js?v=23"></script>
+<script src="js/excel-lista.js?v=5"></script>
+<script src="js/xlsx.js?v=4"></script>
+<script src="js/importar.js?v=6"></script>
+<script src="js/admin.js?v=8"></script>
+<script src="js/profesor.js?v=25"></script>
 </body>
 </html>

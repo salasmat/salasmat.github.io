@@ -33,8 +33,8 @@ Al publicar una evaluación, el profesor ve el **código**, el **link directo** 
 | `js/sesion.js` | Entrada, cambio de clave y salida. |
 | `js/nube.js`, `js/datos-nube.js`, `js/config.js` | Conexión con Supabase (solo la clave pública). |
 | `js/datos.js`, `js/datos-ficticios.js` | Modo de prueba sin conexión, con datos inventados. |
-| `js/xlsx.js`, `js/importar.js` | Lectura de .xlsx, .xls (Excel 97-2003), .csv y listas pegadas; comparación con la lista ya cargada. El rol se guarda sin dígito verificador (el dígito se usa para revisarlo); el RUT se descarta antes de enviar. Filtros: retirados según la columna Estado, notas en los nombres ((R), *), filas que no son alumnos (firmas, totales, errores de Excel), RUT en la columna del rol, roles en notación científica, hojas ocultas; avisos por filas ocultas, cursos que no calzan y roles repetidos. PDF, .ods, archivos vacíos o con contraseña dan un mensaje claro. |
-| `js/pdf-lista.js`, `js/excel-lista.js` | Lista del curso en PDF y Excel, por paralelo. |
+| `js/xlsx.js`, `js/importar.js` | Lectura de .xlsx, .xls (Excel 95 a 2003), .ods, .csv, XML de Excel 2003, .zip con varias listas y listas pegadas (también desde un PDF); varias tablas por hoja y columnas elegidas a mano; comparación con la lista ya cargada. El rol se guarda sin dígito verificador (el dígito se usa para revisarlo); el RUT se descarta antes de enviar. Filtros: retirados según la columna Estado, notas en los nombres ((R), *), filas que no son alumnos (firmas, totales, errores de Excel), RUT en la columna del rol, roles en notación científica, hojas ocultas; avisos por filas ocultas, cursos que no calzan y roles repetidos. PDF, .xlsb, archivos vacíos o con contraseña dan un mensaje claro. |
+| `js/pdf-lista.js`, `js/excel-lista.js` | Lista del curso en PDF y Excel, por paralelo; tabla genérica en Excel (`S.excelTabla`). |
 | `css/salas.css` | Colores, letras y medidas comunes. |
 | `css/acta.css` | Diseño «Acta», cargado al final de cada página. |
 | `supabase/esquema.sql` | Base de datos completa. Se puede volver a pegar entera en el SQL Editor de Supabase para aplicar cambios: no borra datos. |
