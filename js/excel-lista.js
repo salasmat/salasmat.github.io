@@ -124,6 +124,13 @@
       hojas.push([nombreHoja('Resumen por sala', usados), hoja(filas, [16, 30, 10])]);
     }
 
+    return libro(hojas);
+  };
+
+  // Una tabla cualquiera en una hoja: { nombre, titulo, detalle, columnas: [texto], filas: [[...]], anchos }.
+  S.excelTabla = t => libro([[nombreHoja(t.nombre, new Set()), hoja([[[t.titulo, 1]], [[t.detalle || '', 3]], null, t.columnas.map(c => [c, 2])].concat(t.filas), t.anchos)]]);
+
+  function libro(hojas) {
     const archivos = [
       ['[Content_Types].xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>${hojas.map((h, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('')}</Types>`],
@@ -136,7 +143,7 @@
       ['xl/styles.xml', ESTILOS]
     ].concat(hojas.map((h, i) => [`xl/worksheets/sheet${i + 1}.xml`, h[1]]));
     return zip(archivos);
-  };
+  }
 
   S.descargarExcel = function (blob, nombre) {
     const url = URL.createObjectURL(blob);

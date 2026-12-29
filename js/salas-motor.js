@@ -341,7 +341,7 @@
      Parte con todas en el nivel más separado; mientras no quepan, afloja la sala que
      más puestos gana; después vuelve a apretar las que se pueda sin dejar a nadie fuera.
      Devuelve la capacidad total con la configuración elegida. */
-  S.autoConfigurar = function (items, n) {
+  S.autoConfigurar = function (items, n, cursos) {
     const autos = items.filter(it => it.op.v === 2 && it.op.auto).map(it => ({ it, k: 0, cap: [], niv: nivelesDe(S.modelo(it.codigo), it.op) }));
     const capDe = (a, k) => {
       if (a.cap[k] == null) a.cap[k] = evaluarV2(S.modelo(a.it.codigo), Object.assign({}, a.it.op, a.niv[k])).disponibles;
@@ -366,8 +366,65 @@
         if (a.k > 0 && total() - (capDe(a, a.k) - capDe(a, a.k - 1)) >= n) { a.k--; cambio = true; }
       });
     }
+    // Con una sala y varios cursos: si sin las columnas de la pared alguna columna quedaría con dos cursos
+    // y usándolas no, se usan.
+    if (items.length === 1 && autos.length && cursos && cursos.length > 1) {
+      const a = autos[0], v = a.niv[a.k], k = a.niv.findIndex(x => x.separacion === v.separacion && x.pared === 'ninguna');
+      const calza = q => columnasCalzan(S.modelo(a.it.codigo), Object.assign({}, a.it.op, a.niv[q]), cursos);
+      if (v.pared === 'ambas' && k > a.k && capDe(a, a.k) >= n && !calza(a.k) && calza(k)) a.k = k;
+    }
     autos.forEach(a => Object.assign(a.it.op, a.niv[a.k]));
     return total();
+  };
+
+  // ¿Se puede dar a cada curso columnas completas para él solo? cursos: cuántos alumnos hay de cada uno.
+  function columnasCalzan(m, op, cursos) {
+    const ev = evaluarV2(m, op), largo = new Map();
+    m.asientos.forEach(a => { if (ev.porId[a.id].disponible) { const k = a.si + ':' + a.col; largo.set(k, (largo.get(k) || 0) + 1); } });
+    // Estados: lo que le falta a cada curso, columna por columna (de la más larga a la más corta).
+    let estados = new Set([cursos.join()]);
+    for (const l of [...largo.values()].sort((a, b) => b - a)) {
+      const sig = new Set();
+      estados.forEach(e => {
+        const f = e.split(',').map(Number);
+        f.forEach((x, i) => { if (x > 0) { const y = f.slice(); y[i] = Math.max(0, x - l); sig.add(y.sort((p, q) => q - p).join()); } });
+      });
+      if ([...sig].some(e => /^[0,]*$/.test(e))) return true;
+      estados = sig;
+    }
+    return false;
+  }
+
+  /* Qué salas agregar para que n alumnos queden todos separados. «elegidas»: códigos ya elegidos; «tienen»: los
+     puestos separados que suman. Devuelve hasta 3 opciones [{ salas: [código], puestos }], de la más conveniente a la
+     menos: menos salas, del mismo edificio que las ya elegidas y con menos puestos de sobra. */
+  S.sugerirSalas = function (n, elegidas, tienen) {
+    const falta = n - tienen;
+    if (falta <= 0) return [];
+    const cerca = new Set(elegidas.map(c => S.porCodigo[c].grupo));
+    const l = S.LISTA.filter(s => !elegidas.includes(s.codigo)).map(s => ({
+      c: s.codigo, g: s.grupo, n: evaluarV2(S.modelo(s.codigo), Object.assign(S.opcionesAuto(), { separacion: 'zigzag', pared: 'ninguna' })).disponibles
+    })).sort((a, b) => b.n - a.n);
+    let op = [];
+    const buscar = (desde, k, van, suma) => {
+      if (!k) { if (suma >= falta) op.push({ salas: van.map(x => x.c), puestos: suma, lejos: new Set([...cerca, ...van.map(x => x.g)]).size }); return; }
+      for (let i = desde; i <= l.length - k; i++) {
+        if (suma + l[i].n * k < falta) break;   // vienen de mayor a menor: ya no alcanza
+        buscar(i + 1, k - 1, van.concat(l[i]), suma + l[i].n);
+      }
+    };
+    for (let k = 1; k <= 4 && !op.length; k++) buscar(0, k, [], 0);
+    if (!op.length) {   // hacen falta más de cuatro: de la más grande a la más chica
+      const van = [];
+      let suma = 0;
+      for (const x of l) { if (suma >= falta) break; van.push(x.c); suma += x.n; }
+      return suma >= falta ? [{ salas: van, puestos: suma }] : [];
+    }
+    op.sort((a, b) => a.lejos - b.lejos || a.puestos - b.puestos);
+    // Opciones que no repitan salas, para que sirvan si alguna está ocupada.
+    const out = [], usadas = new Set();
+    op.forEach(o => { if (out.length < 3 && !o.salas.some(c => usadas.has(c))) { out.push({ salas: o.salas, puestos: o.puestos }); o.salas.forEach(c => usadas.add(c)); } });
+    return out;
   };
 
   // Estado de cada puesto con las opciones: disponible o bloqueado (y por qué).

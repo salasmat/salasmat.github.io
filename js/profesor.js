@@ -16,7 +16,8 @@
 
   let EV = null, OPC = new Map(), CURSOS = [], ALUMNOS = [], POR_ID = {}, HIST = [];
   let PASO = 0, SALA_VER = null, RES_SALA = null, SEL = null;
-  let FIL = { q: '', tipo: 'todos' }, BUSCA_CURSO = '', ASIS_EV = null, AVANZADO = false, ULT_AVISO = '';
+  let NOM = null;   // el nombre por partes: tipo, número y ramos (o escrito a mano)
+  let FIL = { q: '', tipo: 'todos' }, BUSCA_CURSO = '', ASIS_EV = null, AVANZADO = false, ULT_AVISO = '', MARCA = null;   // MARCA: el alumno buscado en el resultado
 
   // ---------- utilidades ----------
   function toast(msg) {
@@ -45,8 +46,15 @@
     EV.salas.forEach(s => { const op = OPC.get(s.codigo); if (op && op.v === 2 && !op.rectas) { op.rectas = true; cambio = true; } });
     if (cambio) autoAjustar();
   }
-  function autoAjustar() {
-    if (EV && EV.salas.length) S.autoConfigurar(EV.salas.map(s => ({ codigo: s.codigo, op: OPC.get(s.codigo) })), nARendir());
+  function autoAjustar(sorteo) {
+    if (!EV || !EV.salas.length) return;
+    const items = EV.salas.map(s => ({ codigo: s.codigo, op: OPC.get(s.codigo) }));
+    S.autoConfigurar(items, nARendir());
+    // Una distribución ya hecha conserva su configuración mientras no cambie nada: solo un sorteo nuevo la mejora.
+    if (!sorteo && EV.resultado && EV.firma === firma()) return;
+    const porCurso = {};
+    ALUMNOS.forEach(a => { if (!EV.excluidos.includes(a.id)) porCurso[a.curso] = (porCurso[a.curso] || 0) + 1; });
+    S.autoConfigurar(items, nARendir(), Object.values(porCurso));
   }
   function cargarOpc() { OPC = new Map(EV.salas.map(s => [s.codigo, s.opciones ? S.opcionesDesdeJson(s.opciones) : opcNueva()])); }
   function volcarOpc() { EV.salas = EV.salas.map(s => ({ codigo: s.codigo, opciones: S.opcionesAJson(OPC.get(s.codigo)) })); }
@@ -113,6 +121,9 @@
   }
 
   // ---------- inicio ----------
+  // Filtros de la lista de evaluaciones: se mantienen al volver de una evaluación.
+  let FEV = { q: '', tipo: 'todas', ramo: '' };
+  const hoyISO = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
   async function verInicio() {
     EV = null; SEL = null;
     $('#asistente').hidden = true; $('#inicio').hidden = false;
@@ -126,26 +137,52 @@
         `<td data-l="Estado"><span class="estado ${e.estado === 'publicada' ? 'pub' : ''}">${e.estado === 'publicada' ? 'Publicada' : 'Borrador'}</span></td>` +
         `<td class="ev-acc"><div class="acc"><button class="btn" data-acc="abrir">Abrir</button><button class="btn" data-acc="duplicar">Duplicar</button><button class="btn peligro" data-acc="eliminar">Eliminar</button></div></td></tr>`;
     };
+    const hoy = hoyISO(), conFiltros = lista.length >= 4;
+    const cursosDe = e => Object.keys(e.cursos || {}).filter(c => e.cursos[c].length);
+    const TIPOS_EV = [['todas', 'Todas'], ['proximas', 'Próximas'], ['pasadas', 'Pasadas'], ['borrador', 'Borradores']];
+    const delTipo = (e, t) => t === 'todas' || (t === 'borrador' ? e.estado !== 'publicada' : t === 'proximas' ? (e.fecha || '') >= hoy : (e.fecha || '') < hoy);
+    const ramos = [...new Set(lista.flatMap(cursosDe))].sort();
+    if (!conFiltros) FEV = { q: '', tipo: 'todas', ramo: '' };
+    if (!ramos.includes(FEV.ramo)) FEV.ramo = '';
     $('#inicio').innerHTML = `<div class="tarjeta">
       <div class="inicio-cab"><div><h2>Evaluaciones${sem ? ` <span class="sem-badge">${esc(sem)}</span>` : ''}</h2><p>Distribuciones guardadas y publicadas. Duplica una para el certamen siguiente del mismo curso.</p></div><button type="button" class="btn prim" id="btnNueva">Nueva distribución</button></div>
-      ${lista.length ? `<table class="tabla-ev"><thead><tr><th>Evaluación</th><th>Fecha</th><th>Salas</th><th class="n">Alumnos</th><th>Estado</th><th></th></tr></thead><tbody>${lista.map(fila).join('')}</tbody></table>`
+      ${conFiltros ? `<div class="filtros" id="filEv"><input class="buscar" id="buscarEv" type="search" placeholder="Buscar por nombre, curso o sala" aria-label="Buscar una evaluación" value="${esc(FEV.q)}">
+        ${TIPOS_EV.map(([v, t]) => `<button type="button" data-tev="${v}">${t} · ${lista.filter(e => delTipo(e, v)).length}</button>`).join('')}
+        ${ramos.length > 1 ? `<select id="ramoEv" aria-label="Filtrar por curso"><option value="">Todos los cursos</option>${ramos.map(r => `<option${r === FEV.ramo ? ' selected' : ''}>${esc(r)}</option>`).join('')}</select>` : ''}</div>` : ''}
+      ${lista.length ? `<table class="tabla-ev"><thead><tr><th>Evaluación</th><th>Fecha</th><th>Salas</th><th class="n">Alumnos</th><th>Estado</th><th></th></tr></thead><tbody id="filasEv"></tbody></table>`
         : `<div class="vacio"><p><b>Todavía no hay evaluaciones.</b></p><p>Crea una distribución nueva: el asistente te guía en seis pasos.</p></div>`}
     </div>`;
     $('#btnNueva').onclick = () => abrir(nueva());
-    $('#inicio').querySelectorAll('[data-acc]').forEach(b => b.onclick = async () => {
+    const pintarEv = () => {
+      const q = S.normalizar(FEV.q).split(/\s+/).filter(Boolean);
+      const l = lista.filter(e => delTipo(e, FEV.tipo) && (!FEV.ramo || cursosDe(e).includes(FEV.ramo)) &&
+        q.every(w => S.normalizar([e.nombre, cursosDe(e).join(' '), (e.salas || []).map(s => nombreSala(s.codigo)).join(' '), fechaTxt(e.fecha)].join(' ')).includes(w)));
+      if (FEV.tipo === 'proximas') l.sort((a, b) => (a.fecha + a.horaInicio).localeCompare(b.fecha + b.horaInicio));   // la más cercana primero
+      if (FEV.tipo === 'pasadas') l.sort((a, b) => (b.fecha + b.horaInicio).localeCompare(a.fecha + a.horaInicio));
+      if ($('#filasEv')) $('#filasEv').innerHTML = l.map(fila).join('') || '<tr><td colspan="6" class="usuario">Ninguna evaluación coincide con el filtro.</td></tr>';
+      $('#inicio').querySelectorAll('[data-tev]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.tev === FEV.tipo)));
+    };
+    pintarEv();
+    if (conFiltros) {
+      $('#buscarEv').oninput = e => { FEV.q = e.target.value; pintarEv(); };
+      $('#filEv').onclick = e => { const b = e.target.closest('[data-tev]'); if (b) { FEV.tipo = b.dataset.tev; pintarEv(); } };
+      if ($('#ramoEv')) $('#ramoEv').onchange = e => { FEV.ramo = e.target.value; pintarEv(); };
+    }
+    if ($('#filasEv')) $('#filasEv').onclick = async ev => {
+      const b = ev.target.closest('[data-acc]'); if (!b) return;
       const id = b.closest('tr').dataset.id, e = await D.evaluacion(id);
       if (b.dataset.acc === 'abrir') abrir(e);
       else if (b.dataset.acc === 'duplicar') {
-        Object.assign(e, { id: null, nombre: e.nombre + ' (copia)', resultado: null, firma: null, semilla: null, estado: 'borrador', codigo: null, publicada: null });
+        Object.assign(e, { id: null, nombre: nombreDeCopia(e.nombre), resultado: null, firma: null, semilla: null, estado: 'borrador', codigo: null, publicada: null });
         abrir(e);
       } else if (confirm(`¿Eliminar «${e.nombre}»?` + (e.estado === 'publicada' ? '\n\nEstá publicada: el link de los ayudantes dejará de funcionar.' : ''))) {
         await D.eliminar(id); verInicio();
       }
-    });
+    };
   }
 
   async function abrir(e) {
-    EV = e; if (!EV.movilidad) EV.movilidad = []; if (!EV.problematicos) EV.problematicos = (EV.adelante || []).slice(); delete EV.adelante; SEL = null; ASIS_EV = null; FIL = { q: '', tipo: 'todos' }; BUSCA_CURSO = '';
+    EV = e; NOM = leerNombre(EV.nombre); if (!EV.movilidad) EV.movilidad = []; if (!EV.problematicos) EV.problematicos = (EV.adelante || []).slice(); delete EV.adelante; SEL = null; ASIS_EV = null; FIL = { q: '', tipo: 'todos', grupo: '' }; BUSCA_CURSO = ''; MARCA = null;
     cargarOpc();
     CURSOS = await D.cursos();
     await recargarAlumnos();
@@ -159,7 +196,7 @@
 
   // ---------- pasos ----------
   function validar(k) {
-    if (k === 0) { if (!EV.nombre.trim()) return 'Escribe el nombre de la evaluación.'; if (!EV.fecha) return 'Elige la fecha.'; }
+    if (k === 0) { if (!EV.nombre.trim()) return NOM.manual ? 'Escribe el nombre de la evaluación.' : !NOM.num.trim() ? 'Elige el número de la evaluación.' : 'Elige el ramo.'; if (!EV.fecha) return 'Elige la fecha.'; }
     if (k === 1 && !ALUMNOS.length) return 'Elige al menos un curso o paralelo.';
     if (k === 2 && !EV.salas.length) return 'Elige al menos una sala.';
     if (k === 2 || k === 4) {
@@ -212,19 +249,87 @@
   }
 
   // ---------- 1. evaluación ----------
+  // El nombre se arma por partes: «Certamen 1 · MAT021», «Control recuperativo · MAT021 y MAT022».
+  const TIPOS = ['Certamen', 'Control'];
+  const NUMEROS = ['1', '2', '3', '4', '5', '6', 'recuperativo', 'global'];
+  const MAX_RAMOS = 4;
+  const unir = l => (l.length > 1 ? l.slice(0, -1).join(', ') + ' y ' + l[l.length - 1] : l[0] || '');
+  function componerNombre(n) {
+    const ramos = [...new Set(n.ramos.filter(Boolean))], num = n.num.trim().replace(/\s+/g, ' ');
+    return num && ramos.length ? `${n.tipo} ${num} · ${unir(ramos)}` : '';
+  }
+  // Un nombre guardado vuelve a sus partes solo si al armarlo da lo mismo; si no, queda como escrito a mano.
+  function leerNombre(txt) {
+    const vacio = { manual: false, tipo: TIPOS[0], num: '', otro: false, ramos: [''] };
+    if (!txt.trim()) return vacio;
+    const p = /^(\S+) (.+) · (.+)$/.exec(txt);
+    if (p && TIPOS.includes(p[1])) {
+      const ramos = p[3].split(/, | y /), n = { manual: false, tipo: p[1], num: p[2], otro: !NUMEROS.includes(p[2]), ramos };
+      if (ramos.length <= MAX_RAMOS && ramos.every(c => /^[A-Z]+\d+[A-Z]*$/.test(c)) && componerNombre(n) === txt) return n;
+    }
+    return Object.assign(vacio, { manual: true });
+  }
+  // Al duplicar «Certamen 1» queda «Certamen 2»; si no tiene número, hay que elegirlo.
+  function nombreDeCopia(txt) {
+    const n = leerNombre(txt);
+    if (n.manual) return txt + ' (copia)';
+    return /^\d+$/.test(n.num) ? componerNombre(Object.assign(n, { num: String(+n.num + 1) })) : txt + ' (copia)';
+  }
+
+  function htmlNombre() {
+    if (NOM.manual) return `<div class="campo ancho"><label for="fNombre">Nombre</label><input id="fNombre" type="text" placeholder="Por ejemplo: Certamen 2 · MAT021" value="${esc(EV.nombre)}">
+      <button type="button" class="enlace" id="fModo">Armar el nombre con las opciones</button></div>`;
+    const op = (v, txt, sel) => `<option value="${esc(v)}"${sel ? ' selected' : ''}>${esc(txt)}</option>`;
+    const cods = CURSOS.map(c => c.codigo), mayus = s => s.charAt(0).toUpperCase() + s.slice(1);
+    const ramo = (c, i) => `<div class="ramo-fila"><select data-ramo="${i}" aria-label="Ramo${NOM.ramos.length > 1 ? ' ' + (i + 1) : ''}"${i ? '' : ' id="fRamo"'}>${op('', cods.length ? 'Elige el ramo' : 'Todavía no hay ramos', !c)}${(c && !cods.includes(c) ? [c] : []).concat(cods.filter(x => x === c || !NOM.ramos.includes(x))).map(x => op(x, x, x === c)).join('')}</select>${NOM.ramos.length > 1 ? `<button type="button" class="btn" data-quitar="${i}" aria-label="Quitar ${esc(c || 'este ramo')}">Quitar</button>` : ''}</div>`;
+    return `<fieldset class="nombre-ev"><legend>Nombre</legend>
+      <div class="nombre-partes">
+        <div class="campo"><label for="fTipo">Tipo</label><select id="fTipo">${TIPOS.map(x => op(x, x, x === NOM.tipo)).join('')}</select></div>
+        <div class="campo"><label for="fNum">Número</label><select id="fNum">${op('', 'Elige el número', !NOM.num && !NOM.otro)}${NUMEROS.map(x => op(x, mayus(x), !NOM.otro && x === NOM.num)).join('')}${op('*', 'Escribir otro…', NOM.otro)}</select>
+          ${NOM.otro ? `<input id="fNumOtro" type="text" maxlength="30" aria-label="Número escrito a mano" placeholder="Por ejemplo: 2 recuperativo" value="${esc(NOM.num)}">` : ''}</div>
+        <div class="campo"><label for="fRamo">Ramo</label>${NOM.ramos.map(ramo).join('')}
+          ${NOM.ramos.length < MAX_RAMOS && NOM.ramos.every(Boolean) && cods.some(c => !NOM.ramos.includes(c)) ? '<button type="button" class="enlace" id="fMasRamo">Agregar otro ramo</button>' : ''}</div>
+      </div>
+      <p class="nombre-queda" aria-live="polite">${textoNombre()}</p>
+      <button type="button" class="enlace" id="fModo">Escribir el nombre a mano</button></fieldset>`;
+  }
+  const textoNombre = () => (EV.nombre ? `Se llamará <b>${esc(EV.nombre)}</b>` : 'Elige el tipo, el número y el ramo.');
+
   function pasoEvaluacion() {
     $('#paso').innerHTML = `<div class="tarjeta">
       <h2>Datos de la evaluación</h2>
       <p class="intro">Estos datos aparecen en el link de los ayudantes, junto al reloj.</p>
       <div class="campos">
-        <div class="campo ancho"><label for="fNombre">Nombre</label><input id="fNombre" type="text" placeholder="Por ejemplo: Certamen 2 · MAT021" value="${esc(EV.nombre)}"></div>
+        <div class="ancho" id="campoNombre"></div>
         <div class="campo"><label for="fFecha">Fecha</label><input id="fFecha" type="date" value="${esc(EV.fecha)}"></div>
         <div class="campo"><label for="fIni">Hora de inicio</label><input id="fIni" type="time" value="${esc(EV.horaInicio)}"></div>
         <div class="campo"><label for="fFin">Hora de término</label><input id="fFin" type="time" value="${esc(EV.horaTermino)}"><p class="ayuda">Referencial: los ayudantes pueden ajustarla en su pantalla si se empieza más tarde.</p></div>
       </div>${pie()}</div>`;
     const bind = (id, k) => $(id).addEventListener('input', e => { EV[k] = e.target.value; actualizarPie(); });
-    bind('#fNombre', 'nombre'); bind('#fFecha', 'fecha'); bind('#fIni', 'horaInicio'); bind('#fFin', 'horaTermino');
-    if (!EV.nombre) $('#fNombre').focus();
+    bind('#fFecha', 'fecha'); bind('#fIni', 'horaInicio'); bind('#fFin', 'horaTermino');
+    const caja = $('#campoNombre');
+    const pintarNombre = foco => { caja.innerHTML = htmlNombre(); if (foco && $(foco)) $(foco).focus(); };
+    const armar = () => { EV.nombre = componerNombre(NOM); const q = caja.querySelector('.nombre-queda'); if (q) q.innerHTML = textoNombre(); actualizarPie(); };
+    caja.addEventListener('input', e => {
+      if (e.target.id === 'fNombre') { EV.nombre = e.target.value; actualizarPie(); }
+      else if (e.target.id === 'fNumOtro') { NOM.num = e.target.value; armar(); }
+    });
+    caja.addEventListener('change', e => {
+      const x = e.target;
+      if (x.id === 'fTipo') { NOM.tipo = x.value; armar(); }
+      else if (x.id === 'fNum') { NOM.otro = x.value === '*'; NOM.num = NOM.otro ? '' : x.value; armar(); pintarNombre(NOM.otro ? '#fNumOtro' : '#fNum'); }
+      else if (x.dataset.ramo) { NOM.ramos[+x.dataset.ramo] = x.value; armar(); pintarNombre(`[data-ramo="${x.dataset.ramo}"]`); }
+    });
+    caja.addEventListener('click', e => {
+      const b = e.target.closest('button'); if (!b) return;
+      if (b.id === 'fMasRamo') { NOM.ramos.push(''); pintarNombre(`[data-ramo="${NOM.ramos.length - 1}"]`); }
+      else if (b.dataset.quitar) { NOM.ramos.splice(+b.dataset.quitar, 1); armar(); pintarNombre('#fRamo'); }
+      else if (b.id === 'fModo') {
+        if (NOM.manual) { const n = leerNombre(EV.nombre); NOM = n.manual ? leerNombre('') : n; armar(); pintarNombre('#fTipo'); }
+        else { NOM.manual = true; pintarNombre('#fNombre'); actualizarPie(); }
+      }
+    });
+    pintarNombre(EV.nombre ? null : '#fTipo');
   }
 
   // ---------- 3. salas ----------
@@ -251,6 +356,7 @@
       <h2>Salas</h2>
       <p class="intro">Elige una o más salas. El sistema decide solo cómo usar cada una: busca la forma más separada en que caben todos los alumnos (fila por medio, silla por medio, sin las columnas de la pared) y la vuelve a calcular cada vez que cambias las salas o los cursos. Los alumnos quedan en columnas rectas, las mismas en todas las filas, para que nadie tenga la prueba de otro en la diagonal inmediata.</p>
       <div class="barra" id="barraCap"></div>
+      <div id="sugSalas"></div>
       <div class="salas-grid">
         <div class="elegir-salas">${S.GRUPOS.map(g => `<h3>${g.nombre}</h3>` + S.LISTA.filter(s => s.grupo === g.id).map(s =>
           `<label><input type="checkbox" value="${s.codigo}"${elegidas.has(s.codigo) ? ' checked' : ''}><span>${s.nombre}</span><span>${s.capacidad}</span></label>`).join('')).join('')}</div>
@@ -263,6 +369,12 @@
       pasarARectas();
       if (e.target.checked) { EV.salas.push({ codigo: c }); OPC.set(c, opcNueva()); SALA_VER = c; }
       else { EV.salas = EV.salas.filter(s => s.codigo !== c); OPC.delete(c); if (SALA_VER === c) SALA_VER = EV.salas[0] ? EV.salas[0].codigo : null; }
+      refrescarSalas();
+    });
+    $('#sugSalas').addEventListener('click', e => {
+      const b = e.target.closest('[data-agregar]'); if (!b) return;
+      pasarARectas();
+      b.dataset.agregar.split(',').forEach(c => { EV.salas.push({ codigo: c }); OPC.set(c, opcNueva()); const q = $(`#paso .elegir-salas input[value="${c}"]`); if (q) q.checked = true; SALA_VER = c; });
       refrescarSalas();
     });
     $('#pestSalas').addEventListener('click', e => { const b = e.target.closest('[data-sala]'); if (b) { SALA_VER = b.dataset.sala; refrescarSalas(); } });
@@ -286,6 +398,10 @@
     $('#barraCap').innerHTML = EV.salas.length
       ? `Alumnos: <b>${n}</b> · Puestos separados: <b>${cap}</b> en ${EV.salas.length} sala${EV.salas.length > 1 ? 's' : ''} · ${estadoCap(n, l => (l ? 'caben todos y sobran ' + l : 'caben todos'))}`
       : `Alumnos: <b>${n}</b> · Todavía no eliges salas.`;
+    // Qué salas agregar para que todos queden separados. El sistema no sabe si están ocupadas.
+    const sug = S.sugerirSalas(n, EV.salas.map(s => s.codigo), cap);
+    $('#sugSalas').innerHTML = sug.length ? `<div class="sugerencia"><span>${EV.salas.length ? 'Para que todos queden separados, agrega' : 'Para que todos queden separados alcanza con'}${sug.length > 1 ? ' una de estas' : ''}:</span>
+      ${sug.map(o => `<button type="button" class="btn" data-agregar="${o.salas.join(',')}">${esc(unir(o.salas.map(nombreSala)))} · ${o.puestos} puestos</button>`).join('')}<small>Revisa antes que estén disponibles a esa hora.</small></div>` : '';
     $('#pestSalas').innerHTML = EV.salas.map(s => `<button type="button" data-sala="${s.codigo}" aria-selected="${s.codigo === SALA_VER}">${nombreSala(s.codigo)} · ${capSala(s.codigo)}</button>`).join('');
     const op = SALA_VER && OPC.get(SALA_VER);
     $('#leyenda').hidden = !op;
@@ -339,7 +455,13 @@
       <p class="intro">Elige los cursos y paralelos que rinden esta evaluación. Puedes elegir cualquier curso del departamento, también varios a la vez. En el paso siguiente eliges las salas y el sistema las ordena para que quepan todos.</p>
       <div class="barra" id="barraCur"></div>
       <input class="buscar" id="buscarCurso" type="search" placeholder="Buscar curso, por ejemplo MAT021" value="${esc(BUSCA_CURSO)}">
+      <div id="notaRamo"></div>
       <div class="cursos" id="cursos"></div>${pie()}</div>`;
+    $('#notaRamo').addEventListener('click', e => {
+      if (!e.target.closest('button')) return;
+      NOM.ramos = Object.keys(EV.cursos).filter(c => EV.cursos[c].length).sort().slice(0, MAX_RAMOS);
+      EV.nombre = componerNombre(NOM); pintarCursos(); toast(`Ahora se llama «${EV.nombre}».`);
+    });
     $('#buscarCurso').addEventListener('input', e => { BUSCA_CURSO = e.target.value; pintarCursos(); });
     $('#cursos').addEventListener('click', async e => {
       const b = e.target.closest('button[data-curso]'); if (!b) return;
@@ -356,7 +478,12 @@
   }
   function pintarCursos() {
     const q = S.normalizar(BUSCA_CURSO);
-    $('#cursos').innerHTML = CURSOS.filter(c => !q || S.normalizar(c.codigo).includes(q)).map(c => {
+    // Los ramos del nombre van primero en la lista.
+    const delNombre = c => (!NOM.manual && NOM.ramos.includes(c.codigo) ? 0 : 1);
+    const elegidos = Object.keys(EV.cursos).filter(c => EV.cursos[c].length).sort();
+    const faltan = NOM.manual || !elegidos.length ? [] : NOM.ramos.filter(c => c && !elegidos.includes(c)), sobran = NOM.manual ? [] : elegidos.filter(c => !NOM.ramos.includes(c));
+    $('#notaRamo').innerHTML = (faltan.length || sobran.length) && elegidos.length <= MAX_RAMOS ? `<div class="advertencia"><b>El nombre no coincide con los cursos elegidos.</b> Se llama «${esc(EV.nombre)}» y elegiste ${esc(unir(elegidos))}. <button type="button" class="btn">Corregir el nombre</button></div>` : '';
+    $('#cursos').innerHTML = CURSOS.slice().sort((a, b) => delNombre(a) - delNombre(b)).filter(c => !q || S.normalizar(c.codigo).includes(q)).map(c => {
       const sel = EV.cursos[c.codigo] || [];
       const n = c.paralelos.filter(p => sel.includes(p.paralelo)).reduce((a, p) => a + p.n, 0);
       return `<div class="curso${sel.length ? ' sel' : ''}"><div class="cab"><b>${esc(c.codigo)}</b><span>${sel.length ? n + ' de ' : ''}${c.total} alumnos</span></div>
@@ -390,12 +517,21 @@
           ${radio('llenado', 'adelante', 'Desde adelante', 'Se ocupan filas completas desde la pizarra; atrás quedan puestos libres.')}
           ${radio('llenado', 'repartir', 'Toda la sala', 'Los alumnos se reparten en todas las filas, con espacio entre ellos.')}
         </div></div>
-      </div>${pie()}</div>`;
-    $('#paso').querySelectorAll('input[type=radio]').forEach(r => r.onchange = e => { mz[e.target.name] = e.target.value; });
+      </div><div id="notaMezcla"></div>${pie()}</div>`;
+    // Con varios cursos y sin puestos separados para todos, mezclarlos deja al lado gente con otra prueba.
+    const consejo = () => {
+      $('#notaMezcla').innerHTML = mz.reparto !== 'mezclado' && nCursos() > 1 && nARendir() > capTotal()
+        ? '<div class="advertencia"><b>Conviene «Todos mezclados».</b> No alcanzan los puestos separados: si cada sala tiene un solo curso, los que queden juntos tendrán la misma prueba.</div>' : '';
+    };
+    $('#paso').querySelectorAll('input[type=radio]').forEach(r => r.onchange = e => { mz[e.target.name] = e.target.value; consejo(); });
+    consejo();
   }
 
   // ---------- 5. alumnos ----------
   function pasoAlumnos() {
+    const cursos = [...new Set(ALUMNOS.map(a => a.curso))].sort(), unCurso = cursos.length === 1;
+    const grupos = [...new Set(ALUMNOS.map(a => a.curso + ' ' + a.paralelo))].concat(unCurso ? [] : cursos).sort();
+    if (!grupos.includes(FIL.grupo)) FIL.grupo = '';
     $('#paso').innerHTML = `<div class="tarjeta">
       <h2>Alumnos</h2>
       <p class="intro">Marca a los alumnos <b>problemáticos</b> (suelen copiar: se sientan adelante y junto al pasillo, donde es más fácil verlos, repartidos entre las salas), a quienes tienen <b>movilidad reducida</b> (primera fila, cerca de la puerta) y a quienes <b>rinden aparte</b> (por ejemplo, con apoyo de inclusión; no aparecen en las listas ni en la vista de los ayudantes). Del resto se encarga el sorteo.</p>
@@ -403,11 +539,36 @@
       <div id="notaPuerta"></div>
       <div class="barra" id="barraAl"></div>
       <div class="filtros"><input class="buscar" id="buscarAl" type="search" placeholder="Buscar por nombre o rol" value="${esc(FIL.q)}">
-        ${[['todos', 'Todos'], ['problematicos', 'Problemáticos'], ['movilidad', 'Movilidad reducida'], ['excluidos', 'Rinden aparte']].map(([v, t]) => `<button type="button" data-fil="${v}" aria-pressed="${FIL.tipo === v}">${t}</button>`).join('')}</div>
+        ${[['todos', 'Todos'], ['problematicos', 'Problemáticos'], ['movilidad', 'Movilidad reducida'], ['excluidos', 'Rinden aparte']].map(([v, t]) => `<button type="button" data-fil="${v}" aria-pressed="${FIL.tipo === v}">${t}</button>`).join('')}
+        ${grupos.length > 1 ? `<select id="grupoAl" aria-label="Filtrar por curso o paralelo"><option value="">Todos los paralelos</option>${grupos.map(g => `<option value="${esc(g)}"${g === FIL.grupo ? ' selected' : ''}>${esc(unCurso ? 'Paralelo ' + g.split(' ')[1] : g.includes(' ') ? g.replace(' ', ' · par. ') : g + ' completo')}</option>`).join('')}</select>` : ''}</div>
+      <details class="marcar-lista"><summary>Marcar a varios desde un Excel o una lista</summary>
+        <div class="marcar-cuerpo">
+          <p class="ayuda-res">Por ejemplo, la nómina de inclusión. Se reconocen por el rol o por el nombre, y solo se marca a quienes están en esta evaluación.</p>
+          <textarea id="marcarTxt" rows="4" aria-label="Lista de alumnos" placeholder="Pega aquí los roles o los nombres, uno por línea"></textarea>
+          <div class="marcar-acc"><label class="btn" for="marcarArch">Elegir un Excel<input type="file" id="marcarArch" accept=".xlsx,.xlsm,.xls,.ods,.csv,.txt,.xml"></label>
+            <select id="marcarTipo" aria-label="Qué marca poner"><option value="excluidos">Rinden aparte</option><option value="movilidad">Movilidad reducida</option></select>
+            <button type="button" class="btn prim" id="marcarSi">Marcar</button></div>
+          <div id="marcarRes" role="status"></div></div></details>
+      <p class="ayuda-res" id="cuentaAl" role="status"></p>
       <div class="tabla-alumnos"><table><thead><tr><th>Nombre</th><th>Rol</th><th>Curso</th><th>Paralelo</th><th></th></tr></thead><tbody id="tAl"></tbody></table></div>
       ${pie()}</div>`;
     $('#buscarAl').addEventListener('input', e => { FIL.q = e.target.value; pintarAlumnos(); });
     $('#paso .filtros').addEventListener('click', e => { const b = e.target.closest('[data-fil]'); if (b) { FIL.tipo = b.dataset.fil; $('#paso .filtros').querySelectorAll('[data-fil]').forEach(x => x.setAttribute('aria-pressed', x === b)); pintarAlumnos(); } });
+    if ($('#grupoAl')) $('#grupoAl').onchange = e => { FIL.grupo = e.target.value; pintarAlumnos(); };
+    const marcarVarios = hojas => {
+      const t = $('#marcarTipo').value, otra = t === 'excluidos' ? 'movilidad' : 'excluidos', r = S.Importar.buscarAlumnos(hojas, ALUMNOS);
+      const nuevos = r.ids.filter(id => !EV[t].includes(id));
+      EV[t] = EV[t].concat(nuevos); EV[otra] = EV[otra].filter(id => !r.ids.includes(id));
+      $('#marcarRes').innerHTML = `<p><b>${nuevos.length}</b> ${nuevos.length === 1 ? 'alumno marcado' : 'alumnos marcados'}${r.ids.length > nuevos.length ? ` · ${r.ids.length - nuevos.length} ya ${r.ids.length - nuevos.length === 1 ? 'estaba' : 'estaban'}` : ''}${r.sin.length ? ` · <span class="av-t">${r.sin.length} sin marcar</span>: no ${r.sin.length === 1 ? 'está' : 'están'} en esta evaluación, o el nombre calza con más de un alumno` : ''}.</p>` +
+        (r.sin.length ? `<ul>${r.sin.slice(0, 30).map(x => `<li>${esc(x)}</li>`).join('')}${r.sin.length > 30 ? `<li>… y ${r.sin.length - 30} más</li>` : ''}</ul>` : '');
+      if (r.ids.length) { $('#marcarTxt').value = ''; FIL.tipo = t; FIL.q = ''; FIL.grupo = ''; $('#buscarAl').value = ''; if ($('#grupoAl')) $('#grupoAl').value = ''; $('#paso .filtros').querySelectorAll('[data-fil]').forEach(x => x.setAttribute('aria-pressed', x.dataset.fil === t)); }
+      pintarAlumnos();
+    };
+    $('#marcarSi').onclick = () => { const x = $('#marcarTxt').value; if (!x.trim()) { $('#marcarTxt').focus(); return; } marcarVarios([{ nombre: 'Lista', filas: x.split(/\r?\n/).map(l => l.split(/\t|;/)) }]); };
+    $('#marcarArch').onchange = async e => {
+      const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+      try { marcarVarios(await S.leerPlanilla(f)); } catch (err) { $('#marcarRes').innerHTML = `<p class="mal-t">${esc(err.message)}</p>`; }
+    };
     $('#tAl').addEventListener('click', async e => {
       const b = e.target.closest('[data-tog]'); if (!b || b.disabled) return;
       const id = b.closest('tr').dataset.id, t = b.dataset.tog, a = POR_ID[id];
@@ -438,7 +599,8 @@
     EV.problematicos = ALUMNOS.filter(a => a.problematico).map(a => a.id);
     autoAjustar();
     const q = S.normalizar(FIL.q);
-    const lista = ALUMNOS.filter(a => (!q || S.normalizar(a.nombre).includes(q) || a.rol.includes(q)) &&
+    const pal = q.split(/\s+/).filter(Boolean), enGrupo = a => !FIL.grupo || a.curso === FIL.grupo || a.curso + ' ' + a.paralelo === FIL.grupo;
+    const lista = ALUMNOS.filter(a => enGrupo(a) && pal.every(w => S.normalizar(a.nombre).includes(w) || a.rol.includes(w)) &&
       (FIL.tipo === 'todos' || (FIL.tipo === 'problematicos' ? a.problematico : EV[FIL.tipo].includes(a.id))));
     const quien = a => a.marcaProb ? ` title="Marcado por ${esc(a.marcaProb.por || 'un profesor')}${a.marcaProb.fecha ? ' el ' + fechaTxt(String(a.marcaProb.fecha).slice(0, 10)) : ''}"` : '';
     $('#tAl').innerHTML = lista.map(a => {
@@ -446,6 +608,7 @@
       return `<tr data-id="${a.id}" class="${ex ? 'excluido' : ''}${pr ? ' es-prob' : ''}"><td>${esc(a.nombre)}</td><td>${esc(a.rol)}</td><td>${a.curso}</td><td>${a.paralelo}</td>
         <td><div class="acc"><button type="button" class="tog pr" data-tog="pr" aria-pressed="${pr}"${quien(a)}>Problemático</button><button type="button" class="tog mv" data-tog="mv" aria-pressed="${mv}">Movilidad reducida</button><button type="button" class="tog ex" data-tog="ex" aria-pressed="${ex}">Rinde aparte</button></div></td></tr>`;
     }).join('') || '<tr><td colspan="5" class="usuario">Nadie coincide con el filtro.</td></tr>';
+    $('#cuentaAl').textContent = lista.length === ALUMNOS.length ? '' : `Se muestran ${lista.length} de ${ALUMNOS.length} alumnos.`;
     const cap = capTotal(), n = nARendir();
     const sinPuerta = EV.movilidad.length ? EV.salas.filter(x => !OPC.get(x.codigo).puerta).map(x => nombreSala(x.codigo)) : [];
     $('#notaPuerta').innerHTML = sinPuerta.length ? `<div class="advertencia"><b>Falta indicar la puerta de ${sinPuerta.join(', ')}.</b> Hazlo en el paso Salas para sentar cerca de ella a quienes tienen movilidad reducida. Si no, quedan en la primera fila, en la orilla.</div>` : '';
@@ -468,6 +631,7 @@
   async function sortear(semilla) {
     HIST = await D.historial(EV.cursos, EV.id);
     pasarARectas();
+    autoAjustar(true);   // si cambió la lista, la separación se elige de nuevo para los que hay ahora
     const reglas = {};
     // Las reglas de mezcla se aplican siempre; el profesor no las ve ni las cambia.
     Object.keys(S.REGLAS_BASE).forEach(k => { reglas[k] = S.REGLAS_BASE[k]; });
@@ -571,6 +735,7 @@
         ${nExtra ? `<div class="advertencia"><b>${faltaron ? 'No alcanzaban los puestos separados.' : 'Hay alumnos juntos por los cambios hechos a mano.'}</b> ${nExtra} alumnos quedan con un compañero al lado (${extras.map(([c, k]) => nombreSala(c) + ': ' + k).join(', ')}).${faltaron ? ' Para separarlos a todos, agrega otra sala.' : ''}</div>` : ''}
         <div class="res-grid">
           <div>
+            <div class="buscar-res"><input class="buscar" id="buscarRes" type="search" placeholder="Buscar a un alumno en todas las salas" aria-label="Buscar a un alumno en todas las salas" autocomplete="off" spellcheck="false"><ul id="hallados" class="hallados" hidden></ul></div>
             <div class="pestanas" id="pestRes">${R.salas.map(s => `<button type="button" data-sala="${s.codigo}" aria-selected="${s.codigo === RES_SALA}">${nombreSala(s.codigo)} · ${Object.keys(s.asignacion).length}</button>`).join('')}</div>
             <div class="colores leyenda" style="margin:0 0 10px">${grupos.map(g => `<span><i style="background:${color.get(g)};border-color:${color.get(g)}"></i>${g}</span>`).join('')}${ALUMNOS.some(a => a.problematico) ? '<span><i class="lg-prob"></i>Problemático</span>' : ''}${EV.movilidad.length ? '<span><i style="box-shadow:inset 0 0 0 2px var(--ok)"></i>Movilidad reducida</span>' : ''}</div>
             <div class="lienzo" id="lienzoRes"></div>
@@ -603,15 +768,31 @@
       const g = a.curso + ' ' + a.paralelo;
       et.set(pid, {
         l1: corto(a), l2: a.paralelo, color: color.get(g),
-        clase: (a.problematico ? 'problematico' : EV.movilidad.includes(aid) ? 'movilidad' : '') + (SEL && SEL.codigo === RES_SALA && SEL.pid === pid ? ' sel-origen' : ''),
+        clase: (a.problematico ? 'problematico' : EV.movilidad.includes(aid) ? 'movilidad' : '') + (SEL && SEL.codigo === RES_SALA && SEL.pid === pid ? ' sel-origen' : '') + (MARCA === aid ? ' marcado' : ''),
         titulo: `${a.nombre} · rol ${a.rol} · ${a.curso} paralelo ${a.paralelo} · ${S.ubicacion(m, pid).largo}${juntos.has(pid) ? ' · con un compañero al lado' : ''}`
       });
     });
     S.dibujar($('#lienzoRes'), m, ev, { etiquetas: et, maxU: 64, puerta: OPC.get(RES_SALA).puerta });
     $('#listaRes').innerHTML = Object.entries(asig).map(([pid, aid]) => ({ pid, a: POR_ID[aid] })).filter(x => x.a)
       .sort((x, y) => x.a.nombre.localeCompare(y.a.nombre, 'es'))
-      .map(x => `<tr data-pid="${x.pid}" class="${SEL && SEL.pid === x.pid && SEL.codigo === RES_SALA ? 'sel' : ''}"><td>${esc(x.a.nombre)}</td><td class="n">${m.porId[x.pid].fila}</td></tr>`).join('');
+      .map(x => `<tr data-pid="${x.pid}" class="${(SEL && SEL.pid === x.pid && SEL.codigo === RES_SALA) || MARCA === x.a.id ? 'sel' : ''}"><td>${esc(x.a.nombre)}</td><td class="n">${m.porId[x.pid].fila}</td></tr>`).join('');
 
+    $('#buscarRes').oninput = e => {
+      const pal = S.normalizar(e.target.value).split(/\s+/).filter(Boolean), caja = $('#hallados');
+      caja.hidden = !pal.length; if (!pal.length) return;
+      const donde = new Map(); R.salas.forEach(s => Object.entries(s.asignacion).forEach(([pid, id]) => donde.set(id, [s.codigo, pid])));
+      const l = ALUMNOS.filter(a => pal.every(w => S.normalizar(a.nombre).includes(w) || a.rol.includes(w)));
+      caja.innerHTML = l.slice(0, 8).map(a => { const p = donde.get(a.id);
+        return p ? `<li><button type="button" data-hallado="${esc(a.id)}" data-en="${p[0]}"><b>${esc(a.nombre)}</b><span>Sala ${nombreSala(p[0])} · ${S.ubicacion(S.modelo(p[0]), p[1]).largo}</span></button></li>`
+          : `<li class="fuera"><b>${esc(a.nombre)}</b><span>${EV.excluidos.includes(a.id) ? 'Rinde aparte' : 'Sin puesto'}</span></li>`; }).join('') +
+        (l.length > 8 ? `<li class="fuera"><span>… y ${l.length - 8} más: escribe algo más del nombre.</span></li>` : '') || '<li class="fuera"><span>Nadie de esta evaluación coincide.</span></li>';
+    };
+    $('#buscarRes').onkeydown = e => { if (e.key === 'Enter') { const b = $('#hallados button'); if (b) b.click(); } else if (e.key === 'Escape') { e.target.value = ''; $('#hallados').hidden = true; } };
+    $('#hallados').onclick = e => {
+      const b = e.target.closest('[data-hallado]'); if (!b) return;
+      MARCA = b.dataset.hallado; RES_SALA = b.dataset.en; SEL = null; pintarResultado();
+      const p = $('#lienzoRes .puesto.marcado'); if (p) p.scrollIntoView({ block: 'center', inline: 'center', behavior: 'smooth' });
+    };
     $('#pestRes').onclick = e => { const b = e.target.closest('[data-sala]'); if (b) { RES_SALA = b.dataset.sala; pintarResultado(); } };
     $('#lienzoRes').onclick = e => { if (Date.now() < sinClicHasta) return; const p = e.target.closest('.puesto'); if (p) clicPuesto(p.dataset.id); };
     prepararArrastre();
@@ -730,6 +911,7 @@
   }
 
   async function clicPuesto(pid) {
+    MARCA = null;
     const asig = asignacionDe(RES_SALA);
     if (!SEL) {
       if (!asig[pid]) { toast('Primero haz clic en un alumno.'); return; }

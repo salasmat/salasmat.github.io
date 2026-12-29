@@ -1,12 +1,16 @@
 /* =====================================================================
    Lector de planillas sin librerías externas.
    S.leerPlanilla(archivo) → [{ nombre, filas: [[texto, ...], ...] }]
-   Lee .xlsx (Excel 2007 en adelante), .xls (Excel 97-2003), .csv y tablas
-   HTML guardadas como .xls. Todo ocurre en el navegador: el archivo no se
-   sube a ninguna parte para leerlo. Las hojas ocultas se saltan; las filas
-   ocultas se leen, pero quedan anotadas en filas.ocultas (índices).
-   Si el archivo es un PDF, un .ods, está vacío o tiene contraseña, el error
+   Lee .xlsx (Excel 2007 en adelante), .xls (Excel 95 a 2003), .ods (LibreOffice
+   y Google), «Hoja de cálculo XML 2003», .csv y .txt (también el «Texto
+   Unicode» de Excel) y tablas HTML guardadas como .xls. Todo ocurre en el
+   navegador: el archivo no se sube a ninguna parte para leerlo. Las hojas
+   ocultas se saltan; las filas ocultas se leen, pero quedan anotadas en
+   filas.ocultas (índices). Una celda combinada hacia abajo vale para todas
+   sus filas.
+   Si el archivo es un PDF, un .xlsb, está vacío o tiene contraseña, el error
    lo dice con palabras simples.
+   S.abrirArchivos(archivos) → los mismos archivos, con los .zip abiertos.
    ===================================================================== */
 (function () {
   'use strict';
@@ -28,7 +32,7 @@
       if (u32(b, p) !== 0x02014b50) break;
       const metodo = u16(b, p + 10), tam = u32(b, p + 20), lnom = u16(b, p + 28), lext = u16(b, p + 30), lcom = u16(b, p + 32), local = u32(b, p + 42);
       const nombre = dec.decode(b.subarray(p + 46, p + 46 + lnom));
-      out.set(nombre.replace(/\\/g, '/').toLowerCase(), { metodo, tam, local });
+      out.set(nombre.replace(/\\/g, '/').toLowerCase(), { metodo, tam, local, nombre });
       p += 46 + lnom + lext + lcom;
     }
     return out;
@@ -41,24 +45,40 @@
     return new Uint8Array(await new Response(flujo).arrayBuffer());
   }
 
-  async function leerEntrada(b, e) {
+  async function bytesDe(b, e) {
     const ini = e.local + 30 + u16(b, e.local + 26) + u16(b, e.local + 28);
     const datos = b.subarray(ini, ini + e.tam);
     const crudo = e.metodo === 0 ? datos : e.metodo === 8 ? await inflar(datos) : null;
     if (!crudo) throw new Error('El Excel usa una compresión que no se puede leer. Guárdalo de nuevo como .xlsx.');
-    return new TextDecoder().decode(crudo);
+    return crudo;
   }
+  const leerEntrada = async (b, e) => decodificar(await bytesDe(b, e));
 
   // ---------- XML (solo lo necesario de una planilla) ----------
   const ENT = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
   const desXml = s => s.replace(/&(#x[0-9a-f]+|#\d+|amp|lt|gt|quot|apos);/gi, (m, e) =>
     e[0] === '#' ? String.fromCodePoint(e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : +e.slice(1)) : ENT[e.toLowerCase()]);
   const atributo = (tag, nombre) => { const m = new RegExp('\\s' + nombre + '="([^"]*)"').exec(tag); return m ? desXml(m[1]) : null; };
+  // Algunos sistemas escriben las etiquetas con prefijo («<x:row>»): se les quita.
+  const sinPrefijo = xml => (/<[\w.-]+:(workbook|worksheet|sst|Workbook)\b/.test(xml.slice(0, 4000)) ? xml.replace(/(<\/?)[A-Za-z_][\w.-]*:/g, '$1') : xml);
+  // Una celda combinada hacia abajo («101» junto a veinte alumnos) vale para todas sus filas.
+  function bajarCombinadas(filas, zonas) {
+    zonas.forEach(({ f1, f2, c }) => {
+      const v = (filas[f1] || [])[c];
+      if (!v) return;
+      for (let i = f1 + 1; i <= Math.min(f2, filas.length - 1); i++) {
+        const fila = filas[i];
+        if (!fila.some(Boolean)) continue;   // una fila vacía sigue vacía
+        while (fila.length < c) fila.push('');
+        if (!fila[c]) fila[c] = v;
+      }
+    });
+  }
   // Texto de un <si> o <is>: une todos los <t>, salvo la guía fonética (<rPh>).
   const textoDe = xml => {
     let s = '';
     xml.replace(/<rPh\b[\s\S]*?<\/rPh>/g, '').replace(/<t(?:\s[^>]*)?>([\s\S]*?)<\/t>/g, (m, t) => { s += t; return m; });
-    return desXml(s);
+    return desXml(s).replace(/_x([0-9a-f]{4})_/gi, (m, h) => String.fromCharCode(parseInt(h, 16)));   // «_x000D_»: así guarda Excel un salto
   };
   const colIndice = ref => { let n = 0; for (const ch of ref.replace(/\d+/g, '').toUpperCase()) n = n * 26 + ch.charCodeAt(0) - 64; return n - 1; };
 
@@ -99,6 +119,8 @@
       filas[ifila] = fila;
     }
     for (let i = 0; i < filas.length; i++) if (!filas[i]) filas[i] = [];
+    bajarCombinadas(filas, (xml.match(/<mergeCell\b[^>]*>/g) || []).map(t => /^([A-Z]+)(\d+):[A-Z]+(\d+)$/i.exec(atributo(t, 'ref') || '')).filter(m => m && +m[3] > +m[2])
+      .map(m => ({ f1: +m[2] - 1, f2: +m[3] - 1, c: colIndice(m[1]) })));
     if (ocultas.length) filas.ocultas = ocultas;
     return filas;
   }
@@ -106,10 +128,15 @@
   async function leerXlsx(buf) {
     const b = new Uint8Array(buf);
     const ent = entradasZip(b);
-    const leer = async n => { n = n.toLowerCase(); return ent.has(n) ? leerEntrada(b, ent.get(n)) : null; };
+    const leer = async n => { n = n.toLowerCase(); return ent.has(n) ? sinPrefijo(await leerEntrada(b, ent.get(n))) : null; };
     const libro = await leer('xl/workbook.xml');
     if (!libro) {
-      if (ent.has('content.xml') || /opendocument/.test((await leer('mimetype')) || '')) throw new Error('Es un archivo de LibreOffice (.ods). Ábrelo y guárdalo como Excel (.xlsx), y cárgalo de nuevo.');
+      const ods = ent.has('content.xml') ? await leer('content.xml') : null;
+      if (ods && /<table:table\b/.test(ods)) return leerOds(ods);
+      if (ods || /opendocument/.test((await leer('mimetype')) || '')) throw new Error('El archivo de LibreOffice no trae una planilla (.ods). Guárdalo como Excel (.xlsx) y cárgalo de nuevo.');
+      if (/manifest:algorithm/.test((await leer('meta-inf/manifest.xml')) || '')) throw new Error(CLAVE);
+      if (ent.has('xl/workbook.bin')) throw new Error('Es un libro binario de Excel (.xlsb). Ábrelo en Excel, guárdalo como «Libro de Excel (.xlsx)» y cárgalo de nuevo.');
+      if (ent.has('index/document.iwa') || ent.has('index.zip')) throw new Error('Es un archivo de Numbers. Ábrelo en el Mac, elige Archivo › Exportar a › Excel, y carga ese archivo.');
       if (ent.has('word/document.xml')) throw new Error('Es un documento de Word, no una planilla. Descarga la lista en Excel.');
       throw new Error('El archivo no es un Excel válido (.xlsx).');
     }
@@ -125,7 +152,7 @@
     const visibles = todas.filter(tag => !/^(hidden|veryHidden)$/.test(atributo(tag, 'state') || ''));
     for (const tag of (visibles.length ? visibles : todas)) {
       const nombre = atributo(tag, 'name') || 'Hoja';
-      const rid = atributo(tag, 'r:id');
+      const rid = atributo(tag, '(?:[\\w.-]+:)?id');   // «r:id», aunque el prefijo sea otro
       let ruta = destino[rid] || '';
       ruta = ruta.startsWith('/') ? ruta.slice(1) : 'xl/' + ruta.replace(/^\.\//, '');
       const xml = await leer(ruta);
@@ -134,13 +161,82 @@
     return hojas;
   }
 
+  // ---------- LibreOffice (.ods): filas y celdas repetidas se escriben una sola vez ----------
+  function leerOds(xml) {
+    const limpio = s => desXml(s.replace(/<office:annotation\b[\s\S]*?<\/office:annotation>/g, '').replace(/<text:(s|tab|line-break)\b[^>]*>/g, ' ').replace(/<\/text:p>/g, ' ').replace(/<[^>]+>/g, '')).replace(/\s+/g, ' ').trim();
+    const hojas = [];
+    xml.replace(/<table:table\s([^>]*)>([\s\S]*?)<\/table:table>/g, (m0, at, cuerpo) => {
+      const filas = [], ocultas = [], zonas = [];
+      const reFila = /<table:table-row\b([^>]*?)(?:\/>|>([\s\S]*?)<\/table:table-row>)/g;
+      let mf;
+      while ((mf = reFila.exec(cuerpo))) {
+        const fila = [], reC = /<table:(?:covered-)?table-cell\b([^>]*?)(?:\/>|>([\s\S]*?)<\/table:(?:covered-)?table-cell>)/g;
+        let mc, col = 0;
+        while ((mc = reC.exec(mf[2] || ''))) {
+          const rep = +(atributo(mc[1], 'table:number-columns-repeated') || 1), num = atributo(mc[1], 'office:value'), tipo = atributo(mc[1], 'office:value-type');
+          const v = tipo === 'float' && num != null ? numeroATexto(num) : limpio(mc[2] || '');
+          const baja = +(atributo(mc[1], 'table:number-rows-spanned') || 1);
+          if (v) { if (baja > 1) zonas.push({ f1: filas.length, f2: filas.length + baja - 1, c: col }); for (let k = 0; k < Math.min(rep, 200); k++) fila[col + k] = v; }
+          col += rep;
+        }
+        for (let i = 0; i < fila.length; i++) if (fila[i] == null) fila[i] = '';
+        const veces = +(atributo(mf[1], 'table:number-rows-repeated') || 1), oculta = /^(collapse|filter)$/.test(atributo(mf[1], 'table:visibility') || '');
+        for (let k = 0; k < Math.min(veces, fila.length ? 2000 : 200); k++) { if (oculta) ocultas.push(filas.length); filas.push(fila.slice()); }
+      }
+      bajarCombinadas(filas, zonas);
+      if (ocultas.length) filas.ocultas = ocultas;
+      hojas.push({ nombre: atributo(' ' + at, 'table:name') || 'Hoja', filas });
+      return m0;
+    });
+    return hojas;
+  }
+
+  // ---------- «Hoja de cálculo XML 2003» (varios sistemas la entregan con extensión .xls) ----------
+  function leerXml2003(xml) {
+    xml = xml.replace(/(<\/?)ss:/g, '$1').replace(/\sss:/g, ' ');
+    const hojas = [];
+    xml.replace(/<Worksheet\b([^>]*)>([\s\S]*?)<\/Worksheet>/g, (m0, at, cuerpo) => {
+      const filas = [], ocultas = [], zonas = [];
+      const reFila = /<Row\b([^>]*?)(?:\/>|>([\s\S]*?)<\/Row>)/g;
+      let mf, i = 0;
+      while ((mf = reFila.exec(cuerpo))) {
+        const ix = atributo(mf[1], 'Index'); if (ix) i = +ix - 1;
+        const fila = [], reC = /<Cell\b([^>]*?)(?:\/>|>([\s\S]*?)<\/Cell>)/g;
+        let mc, col = 0;
+        while ((mc = reC.exec(mf[2] || ''))) {
+          const jx = atributo(mc[1], 'Index'); if (jx) col = +jx - 1;
+          const d = /<Data\b([^>]*)>([\s\S]*?)<\/Data>/.exec(mc[2] || '');
+          let v = d ? desXml(d[2].replace(/<[^>]+>/g, '')).replace(/\s+/g, ' ').trim() : '';
+          if (d && /Type="Number"/.test(d[1])) v = numeroATexto(v);
+          if (d && /Type="Error"/.test(d[1])) v = '';
+          fila[col] = v;
+          const baja = +(atributo(mc[1], 'MergeDown') || 0); if (baja) zonas.push({ f1: i, f2: i + baja, c: col });
+          col += 1 + +(atributo(mc[1], 'MergeAcross') || 0);
+        }
+        for (let k = 0; k < fila.length; k++) if (fila[k] == null) fila[k] = '';
+        if (atributo(mf[1], 'Hidden') === '1') ocultas.push(i);
+        filas[i++] = fila;
+      }
+      for (let k = 0; k < filas.length; k++) if (!filas[k]) filas[k] = [];
+      bajarCombinadas(filas, zonas);
+      if (ocultas.length) filas.ocultas = ocultas;
+      hojas.push({ nombre: atributo(at, 'Name') || 'Hoja', filas, oculta: /<Visible>\s*Sheet(Very)?Hidden/.test(cuerpo) });
+      return m0;
+    });
+    const visibles = hojas.filter(h => !h.oculta);
+    return (visibles.length ? visibles : hojas).map(h => ({ nombre: h.nombre, filas: h.filas }));
+  }
+
   // ---------- CSV ----------
   function leerCsv(texto) {
     texto = texto.replace(/^﻿/, '');
+    // «sep=;» en la primera línea: así se le indica el separador a Excel.
+    const dicho = /^"?sep=(.)"?\r?\n/i.exec(texto);
+    if (dicho) texto = texto.slice(dicho[0].length);
     // Separador: el que aparece en más líneas de las primeras 30 (la primera puede ser un título).
     const muestra = texto.split(/\r?\n/).filter(l => l.trim()).slice(0, 30).map(l => l.replace(/"[^"]*"/g, ''));
     const puntaje = s => muestra.filter(l => l.includes(s)).length * 1000 + muestra.reduce((n, l) => n + l.split(s).length - 1, 0);
-    const sep = [';', '\t', ','].sort((a, b) => puntaje(b) - puntaje(a))[0];
+    const sep = dicho ? dicho[1] : [';', '\t', '|', ','].sort((a, b) => puntaje(b) - puntaje(a))[0];
     const filas = [];
     let fila = [], campo = '', comillas = false;
     for (let i = 0; i < texto.length; i++) {
@@ -206,15 +302,12 @@
 
   function leerXls(buf) {
     const b = new Uint8Array(buf);
-    if (u32(b, 0) !== 0xE011CFD0) {
-      // Muchos sistemas exportan «.xls» que en realidad es una página web o un texto.
-      const txt = decodificar(b);
-      if (/<table[\s>]/i.test(txt)) return leerTablaHtml(txt);
-      return leerCsv(txt);
-    }
-    const flujo = archivoCompuesto(b);
+    // Algunos sistemas escriben el libro suelto, sin el «archivo compuesto» que lo envuelve.
+    const suelto = b[0] === 0x09 && (b[1] === 0x08 || b[1] === 0x04 || b[1] === 0x02) && b[3] === 0;
+    if (u32(b, 0) !== 0xE011CFD0 && !suelto) return leerTexto(b);   // muchos «.xls» son en realidad una página web o un texto
+    const flujo = suelto ? () => null : archivoCompuesto(b);
     if (flujo('EncryptedPackage')) throw new Error(CLAVE);
-    const w = flujo('Workbook') || flujo('Book');
+    const w = suelto ? b : flujo('Workbook') || flujo('Book');
     if (!w) throw new Error('El archivo no trae un libro de Excel. Ábrelo en Excel, guárdalo como .xlsx y cárgalo de nuevo.');
     const dv = new DataView(w.buffer, w.byteOffset, w.byteLength);
     const f64 = i => dv.getFloat64(i, true);
@@ -228,6 +321,9 @@
       else regs.push({ id, pos: p, partes: [datos] });
       p += 4 + len;
     }
+    // Excel 95 y anteriores guardan los textos con un byte por letra y sin marca de ancho.
+    const viejo = !regs[0] || (regs[0].partes[0][0] | regs[0].partes[0][1] << 8) !== 0x0600;
+    const corta = (d, i, largo16) => { const n = largo16 ? u16(d, i) : d[i], p = i + (largo16 ? 2 : 1); return latin.decode(d.subarray(p, p + n)); };
     // Lector de cadenas Unicode de Excel que pueden partirse entre registros CONTINUE.
     function lectorCadenas(partes) {
       let k = 0, i = 0;
@@ -257,12 +353,13 @@
       } else if (r.id === 0x85) {
         const d = r.partes[0], pos = u32(d, 0), tipo = d[5];
         const L = lectorCadenas([d.subarray(6)]);
-        if (tipo === 0) hojasDef.push({ nombre: L.cadena(false), pos, oculta: d[4] !== 0 });
+        if (tipo === 0) hojasDef.push({ nombre: viejo ? corta(d, 6, false) : L.cadena(false), pos, oculta: d[4] !== 0 });
       }
     });
+    if (!hojasDef.length && regs.length) hojasDef.push({ nombre: 'Hoja', pos: regs[0].pos, oculta: false });   // libro de una sola hoja, sin índice
     const rk = (v) => { let n; if (v & 2) n = (v >> 2); else { const t = new DataView(new ArrayBuffer(8)); t.setUint32(4, v & 0xFFFFFFFC, true); n = t.getFloat64(0, true); } return v & 1 ? n / 100 : n; };
     const hojas = hojasDef.map(h => {
-      const filas = [], ocultas = [];
+      const filas = [], ocultas = [], zonas = [];
       const poner = (f, c, v) => { while (filas.length <= f) filas.push([]); const fila = filas[f]; while (fila.length < c) fila.push(''); fila[c] = String(v == null ? '' : v).trim(); };
       let i = regs.findIndex(r => r.pos === h.pos);
       if (i < 0) return { nombre: h.nombre, filas };
@@ -275,13 +372,15 @@
         else if (r.id === 0x203) poner(fila(), col(), numeroATexto(new DataView(d.buffer, d.byteOffset, d.byteLength).getFloat64(6, true)));
         else if (r.id === 0x27E) poner(fila(), col(), numeroATexto(rk(u32(d, 6))));
         else if (r.id === 0xBD) { const c1 = col(), n = (d.length - 6) / 6; for (let j = 0; j < n; j++) poner(fila(), c1 + j, numeroATexto(rk(u32(d, 4 + j * 6 + 2)))); }
-        else if (r.id === 0x204 || r.id === 0xD6) poner(fila(), col(), lectorCadenas([d.subarray(6)]).cadena(true));
+        else if (r.id === 0x204 || r.id === 0xD6) poner(fila(), col(), viejo ? corta(d, 6, true) : lectorCadenas([d.subarray(6)]).cadena(true));
+        else if (r.id === 0xE5) { for (let j = 0, n = u16(d, 0); j < n; j++) { const p = 2 + j * 8; if (u16(d, p + 2) > u16(d, p)) zonas.push({ f1: u16(d, p), f2: u16(d, p + 2), c: u16(d, p + 4) }); } }   // celdas combinadas
         else if (r.id === 0x205) poner(fila(), col(), d[7] ? '' : (d[6] ? 'VERDADERO' : 'FALSO'));
         else if (r.id === 0x06) {
           if (u16(d, 12) === 0xFFFF) { formula = d[6] === 0 ? { f: fila(), c: col() } : null; if (d[6] === 1) poner(fila(), col(), d[8] ? 'VERDADERO' : 'FALSO'); }
           else poner(fila(), col(), numeroATexto(new DataView(d.buffer, d.byteOffset, d.byteLength).getFloat64(6, true)));
-        } else if (r.id === 0x207 && formula) { poner(formula.f, formula.c, lectorCadenas(r.partes).cadena(true)); formula = null; }
+        } else if (r.id === 0x207 && formula) { poner(formula.f, formula.c, viejo ? corta(d, 0, true) : lectorCadenas(r.partes).cadena(true)); formula = null; }
       }
+      bajarCombinadas(filas, zonas);
       if (ocultas.length) filas.ocultas = ocultas;
       return { nombre: h.nombre, filas, oculta: h.oculta };
     });
@@ -289,11 +388,39 @@
     return (visibles.length ? visibles : hojas).map(h => ({ nombre: h.nombre, filas: h.filas }));
   }
 
-  // Texto en UTF-8 o, si no lo es, en Windows-1252 (CSV y HTML de sistemas antiguos).
+  // Texto en UTF-8, en UTF-16 («Texto Unicode» de Excel) o, si no es ninguno, en Windows-1252 (sistemas antiguos).
   function decodificar(b) {
+    if (b[0] === 0xFF && b[1] === 0xFE) return new TextDecoder('utf-16le').decode(b);
+    if (b[0] === 0xFE && b[1] === 0xFF) return new TextDecoder('utf-16be').decode(b);
+    if (b.length > 8 && b[0] && !b[1] && b[2] && !b[3] && !b[5]) return new TextDecoder('utf-16le').decode(b);   // sin marca al comienzo
     try { return new TextDecoder('utf-8', { fatal: true }).decode(b); } catch (e) { return new TextDecoder('windows-1252').decode(b); }
   }
   const CLAVE = 'El archivo tiene contraseña. Ábrelo en Excel, quítale la contraseña (Archivo › Información › Proteger libro), guárdalo y cárgalo de nuevo.';
+
+  // Un archivo de texto: tabla de una página web, XML de Excel 2003 o CSV.
+  function leerTexto(b) {
+    const txt = decodificar(b);
+    if (/urn:schemas-microsoft-com:office:spreadsheet/.test(txt.slice(0, 3000)) && /<(ss:)?Worksheet\b/.test(txt)) return leerXml2003(txt);
+    if (/<table[\s>]/i.test(txt)) return leerTablaHtml(txt);
+    return leerCsv(txt);
+  }
+
+  // Reparte las celdas de una tabla en columnas, contando las combinadas (colspan y rowspan).
+  function repartir(filas) {
+    const out = [], pend = [];
+    filas.forEach(celdas => {
+      const f = []; let j = 0;
+      const saltar = () => { while (pend[j] && pend[j].n > 0) { f[j] = pend[j].v; pend[j].n--; j++; } };
+      celdas.forEach(c => {
+        saltar();
+        for (let k = 0; k < Math.min(c.ancho, 100); k++) { f[j] = k ? '' : c.v; if (c.alto > 1) pend[j] = { v: k ? '' : c.v, n: c.alto - 1 }; j++; }
+      });
+      for (; j < pend.length; j++) if (pend[j] && pend[j].n > 0) { f[j] = pend[j].v; pend[j].n--; }
+      for (let k = 0; k < f.length; k++) if (f[k] == null) f[k] = '';
+      out.push(f);
+    });
+    return out;
+  }
 
   // Tabla HTML (algunos sistemas la guardan con extensión .xls).
   function leerTablaHtml(html) {
@@ -301,12 +428,13 @@
     if (!doc) {   // fuera del navegador (pruebas): lectura simple de filas y celdas
       const txt = s => desXml(s.replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
       return (html.match(/<table[\s\S]*?<\/table>/gi) || []).map((t, i) => ({ nombre: 'Tabla ' + (i + 1),
-        filas: (t.match(/<tr[\s\S]*?<\/tr>/gi) || []).map(r => (r.match(/<t[dh][\s\S]*?<\/t[dh]>/gi) || []).map(txt)) }));
+        filas: (t.match(/<tr[\s\S]*?<\/tr>/gi) || []).map(r => (r.match(/<t[dh][\s\S]*?(?=<\/t[dh]>|<t[dh]\b|<\/tr>)/gi) || []).map(c => ({ v: txt(c), ancho: +((/colspan="?(\d+)/i.exec(c) || [])[1] || 1), alto: +((/rowspan="?(\d+)/i.exec(c) || [])[1] || 1) }))) }))
+        .map(h => ({ nombre: h.nombre, filas: repartir(h.filas) }));
     }
     return [...doc.querySelectorAll('table')].map((t, i) => ({
       nombre: 'Tabla ' + (i + 1),
-      filas: [...t.rows].map(r => [...r.cells].flatMap(c => [c.textContent.replace(/\s+/g, ' ').trim()].concat(Array(Math.max(0, (c.colSpan || 1) - 1)).fill(''))))
-    })).filter(h => h.filas.length);
+      filas: repartir([...t.rows].map(r => [...r.cells].map(c => ({ v: (c.querySelector('table') ? '' : c.textContent).replace(/\s+/g, ' ').trim(), ancho: c.colSpan || 1, alto: c.rowSpan || 1 }))))
+    })).filter(h => h.filas.length);   // una tabla que solo ordena la página (con otras adentro) no repite el texto de las demás
   }
 
   S.leerXlsx = leerXlsx;
@@ -317,16 +445,34 @@
     const buf = await archivo.arrayBuffer(), b = new Uint8Array(buf);
     if (!b.length) throw new Error('El archivo está vacío.');
     if (b[0] === 0x25 && b[1] === 0x50 && b[2] === 0x44 && b[3] === 0x46) throw new Error('Es un PDF. Descarga la lista en Excel (.xlsx o .xls) o copia la tabla y pégala.');
-    if (/\.(docx?|pptx?|jpe?g|png|zip|rar)$/.test(nombre) && u32(b, 0) !== 0x04034b50) throw new Error('Ese archivo no es una planilla. Carga la lista en Excel (.xlsx o .xls) o .csv.');
+    if (/\.(docx?|pptx?|jpe?g|png|zip|rar|7z)$/.test(nombre) && u32(b, 0) !== 0x04034b50) throw new Error('Ese archivo no es una planilla. Carga la lista en Excel (.xlsx o .xls) o .csv.');
     // Se decide por el contenido, no por la extensión (hay .xls que son .xlsx y al revés).
     if (u32(b, 0) === 0xE011CFD0) return leerXls(buf);
     if (u32(b, 0) === 0x04034b50) return leerXlsx(buf);
-    if (/\.xls$/.test(nombre)) return leerXls(buf);
-    if (/\.(csv|txt)$/.test(nombre) || !/\.xlsx$/.test(nombre)) {
-      const txt = decodificar(b);
-      if (/<table[\s>]/i.test(txt)) return leerTablaHtml(txt);
-      return leerCsv(txt);
+    if (b[0] === 0x7B && /^\{\\rtf/.test(decodificar(b.subarray(0, 8)))) throw new Error('Es un documento de texto, no una planilla. Descarga la lista en Excel.');
+    return leerXls(buf);   // libro suelto, tabla web, XML de Excel 2003 o CSV
+  };
+
+  // Abre los .zip (por ejemplo, todas las listas descargadas juntas) y deja las planillas que traen.
+  const ES_PLANILLA = /\.(xlsx|xlsm|xls|ods|csv|xml)$/i;
+  S.abrirArchivos = async function (archivos) {
+    const out = [];
+    for (const f of archivos) {
+      if (!/\.zip$/i.test(f.name || '')) { out.push(f); continue; }
+      const b = new Uint8Array(await f.arrayBuffer());
+      let ent;
+      try { ent = [...entradasZip(b).values()]; } catch (e) { throw new Error('No se pudo abrir ' + f.name + ': el .zip está dañado.'); }
+      const sirven = ent.filter(e => ES_PLANILLA.test(e.nombre) && !/(^|\/)(__MACOSX\/|\.|~\$)/.test(e.nombre));
+      if (!sirven.length) throw new Error('El archivo ' + f.name + ' no trae planillas (.xlsx, .xls, .ods o .csv).');
+      const usados = new Set();
+      sirven.forEach(e => {
+        const partes = e.nombre.split('/');
+        let n = partes.pop();
+        if (usados.has(n)) n = partes.concat(n).join(' · ');   // dos archivos con el mismo nombre en carpetas distintas
+        usados.add(n);
+        out.push({ name: n, arrayBuffer: async () => { const d = await bytesDe(b, e); return d.buffer.slice(d.byteOffset, d.byteOffset + d.byteLength); } });
+      });
     }
-    return leerXlsx(buf);
+    return out;
   };
 })();
