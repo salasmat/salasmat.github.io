@@ -271,3 +271,54 @@ tr.es-prob td:first-child { color: var(--prob); font-weight: 600; }
 .dlg-txt p { margin: 0 0 10px; font-size: 15px; line-height: 1.5; }
 .dlg-pie { display: flex; justify-content: flex-end; margin-top: 16px; }
 .dlg-pie .btn { min-width: 130px; }
+
+/* ---------- nombre de la evaluación por partes ---------- */
+.campos > .ancho { grid-column: 1 / -1; }
+.nombre-ev { border: 0; padding: 0; margin: 0; min-width: 0; }
+.nombre-ev legend { padding: 0; margin-bottom: 10px; font-family: var(--f-serif); font-size: 17px; font-weight: 600; }
+.nombre-partes { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 14px 22px; align-items: start; }
+.campo select { width: 100%; min-height: 40px; padding: 8px 1px 6px; border: 0; border-bottom: 1.5px solid var(--tinta); border-radius: 0; background: transparent; font-size: 15px; cursor: pointer; }
+.campo select:focus { outline: none; border-bottom: 2px solid var(--acento); padding-bottom: 5.5px; }
+.campo select:focus-visible { outline: 2px solid var(--foco); outline-offset: 2px; }
+.campo select + input { margin-top: 8px; }
+.ramo-fila { display: flex; gap: 8px; align-items: end; }
+.ramo-fila + .ramo-fila { margin-top: 8px; }
+.nombre-queda { margin: 14px 0 0; font-family: var(--f-serif); font-size: 16px; color: var(--suave); }
+.nombre-queda b { color: var(--tinta); }
+.enlace { border: 0; background: none; padding: 8px 0; min-height: 32px; font-size: 13.5px; color: var(--acento); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.enlace:focus-visible { outline: 2px solid var(--foco); outline-offset: 2px; }
+.sugerencia { display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: center; margin: 0 0 18px; font-size: 14px; }
+.sugerencia small { flex-basis: 100%; color: var(--suave); font-size: 13px; }
+.advertencia .btn { margin-left: 6px; }
+@media (hover: hover) and (pointer: fine) { .campo select:hover { border-bottom-color: var(--acento); } .enlace:hover { text-decoration-thickness: 2px; } }
+@media (pointer: coarse) { .enlace, .campo select { min-height: 44px; } }
+#notaMezcla .advertencia { margin: 18px 0 0; }
+
+/* ---------- filtros con lista desplegable, marcar desde una lista y buscar en las salas ---------- */
+.filtros select, .marcar-acc select { font: inherit; font-size: 13.5px; min-height: 34px; padding: 4px 9px; border: 1px solid var(--linea-fuerte); border-radius: var(--r1); background: var(--superficie); color: var(--tinta); }
+.filtros select:focus-visible, .marcar-acc select:focus-visible, .hallados button:focus-visible { outline: 2px solid var(--foco); outline-offset: 2px; }
+.filtros[hidden], .hallados[hidden] { display: none; }
+.marcar-lista { margin: 0 0 12px; }
+.marcar-lista summary { cursor: pointer; width: fit-content; font-size: 14px; color: var(--acento); padding: 4px 0; }
+.marcar-cuerpo { padding: 6px 0 12px; max-width: 640px; }
+.marcar-cuerpo textarea { width: 100%; margin: 8px 0; padding: 9px 11px; font: inherit; font-size: 14.5px; border: 1px solid var(--linea-fuerte); border-radius: var(--r1); background: var(--superficie); color: var(--tinta); resize: vertical; }
+.marcar-cuerpo textarea:focus { outline: none; border-color: var(--foco); box-shadow: 0 0 0 3px color-mix(in srgb, var(--foco) 22%, transparent); }
+.marcar-acc { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.marcar-acc label.btn { position: relative; overflow: hidden; cursor: pointer; }
+.marcar-acc label.btn input { position: absolute; inset: 0; opacity: 0; width: 100%; cursor: pointer; }
+.marcar-acc label.btn:focus-within { outline: 2px solid var(--foco); outline-offset: 2px; }
+#marcarRes { font-size: 14px; }
+#marcarRes p { margin: 10px 0 4px; }
+#marcarRes ul { margin: 0; padding-left: 18px; color: var(--suave); }
+.buscar-res { position: relative; max-width: 440px; margin-bottom: 14px; }
+.buscar-res .buscar { margin-bottom: 0; }
+.hallados { position: absolute; z-index: 20; top: calc(100% + 4px); left: 0; right: 0; margin: 0; padding: 0; list-style: none; background: var(--superficie); border: 1px solid var(--tinta); border-radius: var(--r1); max-height: 340px; overflow: auto; }
+.hallados li + li { border-top: 1px solid var(--linea); }
+.hallados button, .hallados .fuera { display: flex; flex-direction: column; gap: 1px; width: 100%; padding: 8px 12px; text-align: left; font: inherit; font-size: 14px; color: var(--tinta); background: none; border: 0; }
+.hallados button { cursor: pointer; }
+.hallados span { font-size: 12.5px; color: var(--suave); }
+@media (hover: hover) and (pointer: fine) { .hallados button:hover { background: var(--acento-suave); } }
+@media (pointer: coarse) { .filtros select, .marcar-acc select { min-height: 44px; } }
+.dlg.dlg-ancho { padding: 22px 24px 20px; }
+.dlg-pie { gap: 10px; flex-wrap: wrap; }
+.filtros select, .marcar-acc select { width: auto; max-width: 100%; }
