@@ -67,7 +67,7 @@ Links que vas a repartir:
 
 ## Cosas que conviene saber
 
-- **Pausa por inactividad:** el plan gratuito de Supabase pausa el proyecto si pasa **una semana sin uso**. Se reactiva desde el panel de Supabase (*Restore project*) y no se pierde nada. En vacaciones, conviene entrar una vez por semana o reactivarlo antes del semestre.
+- **Pausa por inactividad:** el plan gratuito de Supabase pausa el proyecto si pasa **una semana sin uso**. Para evitarlo, una tarea automática de GitHub (`.github/workflows/mantener-activa.yml`) la consulta dos veces al día, también en vacaciones. Se ve en la pestaña *Actions* del repositorio, y ahí se puede probar con *Run workflow*. Si la base no responde, la tarea falla y GitHub avisa por correo. Si alguna vez quedara en pausa, se reactiva desde el panel de Supabase (*Restore project*) y no se pierde nada.
 - **Clave olvidada de un profesor:** *Profesores* → *Restablecer clave*. Vuelve a ser la inicial (`n.apellido`) y se le pide cambiarla al entrar.
 - **Clave olvidada del administrador:** en el SQL Editor de Supabase:
   ```sql
