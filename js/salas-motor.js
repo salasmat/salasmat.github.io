@@ -328,10 +328,9 @@
     { separacion: 'zigzag', pared: 'ninguna' }
   ];
   const NIVELES_SIN_PARED = [{ separacion: 'max', pared: 'ninguna' }, { separacion: 'zigzag', pared: 'ninguna' }];
-  // Pupitres individuales: también los de la pared dan a un pasillo, así que se aprovechan antes de usar todas las filas.
-  const NIVELES_INDIVIDUAL = [S.NIVELES[0], NIVELES_SIN_PARED[0], S.NIVELES[1], S.NIVELES[2]];
-  // En las salas de un solo bloque las orillas son pasillo: no hay columnas de la pared que dejar libres.
-  const nivelesDe = (m, op) => (op.rectas && S.orillasSonPasillo(m) ? NIVELES_SIN_PARED : m.individual ? NIVELES_INDIVIDUAL : S.NIVELES);
+  // En las salas de un solo bloque las orillas son pasillo, y en las de pupitres individuales todos dan a uno: no hay
+  // columnas de la pared que dejar libres. Se usa todo el ancho, para que nadie quede atrás con columnas vacías.
+  const nivelesDe = (m, op) => (op.rectas && (m.individual || S.orillasSonPasillo(m)) ? NIVELES_SIN_PARED : S.NIVELES);
   S.SEPARACIONES = { max: 'Fila por medio y silla por medio', zigzag: 'Silla por medio, todas las filas', sugerido: 'Patrón del certamen conjunto', todas: 'Todas las sillas' };
   // Texto corto de la separación de una sala.
   S.textoSeparacion = function (op) {

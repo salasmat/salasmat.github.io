@@ -254,7 +254,8 @@
   const costoCambio = (mismoCurso, varios) => (!mismoCurso ? 8 : varios ? 0.4 : 1);
   const SOLO = 2.5;          // un problemático sin nadie al lado cuando el de atrás sí tiene (se notaría)
   const ATRAS = 0.5;         // por cada fila que un problemático se aleja de la pizarra, siempre en el pasillo
-  const BUSQUEDAS = 20;      // a lo más, cuántas búsquedas se hacen por sala
+  const BUSQUEDAS = 24;      // a lo más, cuántas búsquedas se hacen por sala
+  const SACUDIDAS = 24;      // cuántas seguidas sin mejorar antes de darse por satisfecho
   const TAPAR = 0.6;         // un problemático justo detrás de otro
   // Llenar desde la pizarra: lo que cuesta pasar de la primera a la última fila. Pesa menos que un cambio de
   // curso en la columna o que dos del mismo curso lado a lado, y más que casi todo lo demás.
@@ -462,11 +463,12 @@
       return est.slice();
     };
     const partida = desdeAdelante, tipoIni = tipo.slice(), ITER = Math.min(30000, 4000 + 350 * N);
-    // Varias búsquedas: por columnas completas, desde los puestos separados y desde la pizarra. Se detiene cuando cuatro llegan al mismo
+    // Varias búsquedas: por columnas completas, desde los puestos separados y desde la pizarra. Se detiene cuando varias llegan al mismo
     // mejor plano: con una sola, a veces la búsqueda queda atascada en un plano regular.
     const INICIOS = base.length ? [[0.8, 1], [1.5, 0], [0.4, 1], [2.5, 0]] : [[0.3, 2], [0.8, 1], [0.6, 2], [1.5, 0], [0.3, 2]];
+    const ACUERDO = N < 60 ? 6 : 4;   // en las salas chicas cada búsqueda es rápida: se insiste más
     let mejor = null, vMejor = Infinity, veces = 0;
-    for (let q = 0; q < BUSQUEDAS && (q < 5 || veces < 4); q++) {
+    for (let q = 0; q < BUSQUEDAS && (q < 5 || veces < ACUERDO); q++) {
       const [T0, patron] = INICIOS[q % INICIOS.length];
       tipo.set(tipoIni);
       marcados = A.map((_, i) => i).filter(i => tipo[i] === 2);
@@ -522,6 +524,44 @@
       const v = valor();
       if (v < vMejor - 0.01) { vMejor = v; veces = 1; mejor = [est.slice(), tipo.slice()]; }
       else if (v < vMejor + 0.01) veces++;
+    }
+    // Invierte dos grupos en unas columnas seguidas (donde iba uno va el otro) y repone cuántos hay de cada uno,
+    // cambiando los puestos donde menos cuesta.
+    const presentes = cuenta.map((c, k) => k).filter(k => cuenta[k]);
+    const invertir = () => {
+      const g1 = presentes[Math.floor(r() * presentes.length)], g2 = presentes[Math.floor(r() * presentes.length)];
+      if (g1 === g2) return;
+      const a = Math.floor(r() * C.length), b = Math.floor(r() * C.length), ini = Math.min(a, b), fin = Math.max(a, b);
+      let sobra = 0;   // cuántos hay de más del grupo g1
+      for (let x = ini; x <= fin; x++) C[x].forEach(i => {
+        if (tipo[i]) return;
+        if (est[i] === g1) { est[i] = g2; sobra--; } else if (est[i] === g2) { est[i] = g1; sobra++; }
+      });
+      for (; sobra; sobra -= Math.sign(sobra)) {
+        const de = sobra > 0 ? g1 : g2, a2 = sobra > 0 ? g2 : g1;
+        let cual = -1, menor = Infinity;
+        for (let i = 0; i < N; i++) if (est[i] === de && !tipo[i]) { const d = poner(i, a2); est[i] = de; if (d < menor) { menor = d; cual = i; } }
+        est[cual] = a2;
+      }
+    };
+    // Sacudidas: al mejor plano se le cambian entre sí algunas columnas o tramos, o dos cursos en un sector, y se vuelve a pulir. Si queda mejor, se
+    // sigue desde ahí. Así sale de los planos donde ningún cambio suelto mejora, pero dos o tres juntos sí.
+    for (let q = 0, sin = 0; q < 90 && sin < SACUDIDAS && C.length > 1; q++) {
+      est.set(mejor[0]); tipo.set(mejor[1]);
+      if (q % 3 === 0 && presentes.length > 1) invertir();
+      else for (let k = 1 + Math.floor(r() * 3); k--;) {
+        const a = C[Math.floor(r() * C.length)], b = C[Math.floor(r() * C.length)];
+        if (a === b) continue;
+        const desde = r() < 0.6 ? 0 : A[a[Math.floor(r() * a.length)]].fila;
+        for (let x = 0, y = 0; x < a.length && y < b.length;) {
+          const df = A[a[x]].fila - A[b[y]].fila;
+          if (df < 0) x++; else if (df > 0) y++;
+          else { if (A[a[x]].fila >= desde && puede(a[x], b[y])) cambiar(a[x], b[y]); x++; y++; }
+        }
+      }
+      pulir();
+      const v = valor();
+      if (v < vMejor - 0.01) { vMejor = v; mejor = [est.slice(), tipo.slice()]; sin = 0; } else sin++;
     }
     est.set(mejor[0]); tipo.set(mejor[1]);
     marcados = A.map((_, i) => i).filter(i => tipo[i] === 2);
