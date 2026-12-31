@@ -1,0 +1,33 @@
+# Mantiene despierta la base de datos: sin uso durante una semana, Supabase la pausa.
+name: Mantener activa la base de datos
+
+on:
+  schedule:
+    - cron: '17 9,21 * * *'   # dos veces al día, también en vacaciones
+  workflow_dispatch:          # botón «Run workflow» para probarla a mano
+
+permissions:
+  contents: write             # solo para el registro mensual de más abajo
+
+jobs:
+  consultar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Consultar la base de datos
+        run: node .github/mantener-activa.mjs
+      # GitHub apaga las tareas programadas si el repositorio pasa 60 días sin cambios.
+      # Una vez al mes se anota la fecha, y con eso sigue encendida.
+      - name: Registro mensual
+        if: always()
+        run: |
+          mes=$(date -u +%Y-%m)
+          if [ "$(cat .github/ultimo-mes.txt 2>/dev/null)" != "$mes" ]; then
+            echo "$mes" > .github/ultimo-mes.txt
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add .github/ultimo-mes.txt
+            git commit -m "Registro mensual: $mes"
+            git push
+          fi
