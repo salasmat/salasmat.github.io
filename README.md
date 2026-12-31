@@ -39,6 +39,7 @@ Al publicar una evaluación, el profesor ve el **código**, el **link directo** 
 | `css/acta.css` | Diseño «Acta», cargado al final de cada página. |
 | `supabase/esquema.sql` | Base de datos completa. Se puede volver a pegar entera en el SQL Editor de Supabase para aplicar cambios: no borra datos. |
 | `supabase/GUIA.md` | Puesta en línea paso a paso. |
+| `.github/` | Tarea automática que consulta la base dos veces al día para que Supabase no la pause por falta de uso. Usa solo la clave pública y no lee datos de nadie. |
 | `piloto/` | Listas y profesores **ficticios** para pruebas. No se publican. |
 
 ## Publicar cambios
